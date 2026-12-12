@@ -107,6 +107,27 @@ describe('ThemeEditor', () => {
     expect(screen.getByRole('button', { name: 'Save theme' })).toBeEnabled();
   });
 
+  it('keeps the preview out of the accessibility tree', () => {
+    setup();
+    expect(sample()).toHaveAttribute('aria-hidden', 'true');
+    expect(sample()).toHaveAttribute('inert');
+    expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Sync' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Preview' })).toBeInTheDocument();
+  });
+
+  it('refuses an empty logo file', async () => {
+    setup();
+    await userEvent.upload(screen.getByLabelText('Logo for light backgrounds'), new File([], 'e.png', { type: 'image/png' }));
+    expect(screen.getByText('Choose a PNG, JPEG, WebP or SVG image.')).toBeInTheDocument();
+  });
+
+  it('disables Export while the name is empty', async () => {
+    setup();
+    await userEvent.clear(screen.getByLabelText('Name'));
+    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  });
+
   it('disables Save when the name is empty', async () => {
     setup();
     await userEvent.clear(screen.getByLabelText('Name'));

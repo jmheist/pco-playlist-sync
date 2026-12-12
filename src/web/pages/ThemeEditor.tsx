@@ -45,6 +45,7 @@ const TOKEN_LABELS: Record<TokenName, string> = {
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 const LOGO_TYPE_ERROR = 'Choose a PNG, JPEG, WebP or SVG image.';
 const LOGO_SIZE_ERROR = 'That image is over 256 KB. Choose a smaller one.';
+const LOGO_READ_ERROR = 'Couldn’t read that file. Try another.';
 const HEX_ERROR = 'Use a colour like #1f6b57.';
 
 type Mode = 'light' | 'dark';
@@ -120,14 +121,14 @@ function LogoField({
   const [error, setError] = useState<string | null>(null);
   const pick = (file: File | undefined) => {
     if (!file) return;
-    if (!LOGO_TYPES.includes(file.type)) return setError(LOGO_TYPE_ERROR);
+    if (!LOGO_TYPES.includes(file.type) || file.size === 0) return setError(LOGO_TYPE_ERROR);
     if (file.size > MAX_LOGO_BYTES) return setError(LOGO_SIZE_ERROR);
     setError(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') onChange(reader.result);
     };
-    reader.onerror = () => setError(LOGO_TYPE_ERROR);
+    reader.onerror = () => setError(LOGO_READ_ERROR);
     reader.readAsDataURL(file);
   };
   return (
@@ -153,7 +154,10 @@ function LogoField({
       {value && (
         <div className="logo-set">
           <img src={value} alt={`${label}: chosen image`} />
-          <button type="button" className="secondary" onClick={() => onChange(null)}>
+          <button type="button" className="secondary" onClick={() => {
+              setError(null);
+              onChange(null);
+            }}>
             Remove
           </button>
         </div>
@@ -407,7 +411,7 @@ export function ThemeEditor({ initial, id, onDone }: ThemeEditorProps) {
           ))}
         </div>
       </div>
-      <div className="theme-sample" data-mode={previewMode} data-testid="theme-sample" style={previewStyle}>
+      <div className="theme-sample" data-mode={previewMode} data-testid="theme-sample" aria-hidden="true" inert style={previewStyle}>
         <p className="kicker">Settings</p>
         <h1>Playlists</h1>
         <hr />
@@ -438,10 +442,10 @@ export function ThemeEditor({ initial, id, onDone }: ThemeEditorProps) {
         <button type="button" className="secondary" disabled={name === '' || save.isPending} onClick={() => save.mutate(true)}>
           Use this theme
         </button>
-        <button type="button" className="secondary" onClick={() => downloadText(exportFileName(draft.name), exportThemeJson(toSave()))}>
+        <button type="button" className="secondary" disabled={name === ''} onClick={() => downloadText(exportFileName(draft.name), exportThemeJson(toSave()))}>
           Export
         </button>
-        <button type="button" className="secondary" onClick={() => onDone()}>
+        <button type="button" className="secondary" disabled={save.isPending} onClick={() => onDone()}>
           Cancel
         </button>
       </div>

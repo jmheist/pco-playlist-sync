@@ -138,4 +138,12 @@ describe('Appearance', () => {
     expect(localStorage.getItem('pps.colorMode')).toBe('light');
     expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
   });
+
+  it('has exactly one level-1 heading with the creator open', async () => {
+    setup();
+    await screen.findByRole('heading', { name: 'Youth Night' });
+    await userEvent.click(screen.getByRole('button', { name: 'Create a theme' }));
+    expect(screen.getByRole('heading', { name: 'New theme' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
 });
