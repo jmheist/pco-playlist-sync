@@ -13,6 +13,8 @@ import {
   TrackNotFoundError,
 } from '../matching/resolve.js';
 import { searchQueries } from '../matching/score.js';
+import { planIdsOf, skipInputFor } from '../mappings/planIds.js';
+import { withoutSkipped } from '../../shared/planSkip.js';
 import { songbookPlans, songbookRange } from '../planning/songbook.js';
 import { syncMapping, type MappingResult } from '../sync/runner.js';
 import type { PlanSong, SpotifyTrack } from '../../shared/types.js';
@@ -73,8 +75,13 @@ async function liveSong(ctx: RouteCtx, mappingIds: string[], songId: string, arr
     const st = m.serviceTypeId;
     if (m.type === 'songbook') {
       const range = songbookRange(s.now(), m.windowWeeksBack, m.windowWeeksAhead);
-      const inWindow = songbookPlans(await pco.listPlans(st, range), s.now(), m.windowWeeksBack, m.windowWeeksAhead);
+      const inWindow = withoutSkipped(
+        songbookPlans(await pco.listPlans(st, range), s.now(), m.windowWeeksBack, m.windowWeeksAhead),
+        skipInputFor(s, m),
+      );
       plans.push(...inWindow.map((p) => ({ st, planId: p.id })));
+    } else if (m.type === 'plan') {
+      plans.push(...planIdsOf(m).map((planId) => ({ st, planId })));
     } else {
       const planId = m.currentPlanId ?? m.planId;
       if (planId) plans.push({ st, planId });

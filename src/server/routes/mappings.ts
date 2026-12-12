@@ -2,12 +2,14 @@ import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit, type Actor } from '../audit/audit.js';
-import { mappingPlanChoice, mappings, syncRunItems } from '../db/schema.js';
+import { mappingPlanChoice, mappings, mappingSkip, syncRunItems } from '../db/schema.js';
 import type { PcoClient } from '../pco/client.js';
 import { PcoHttpError } from '../pco/http.js';
 import { localDay } from '../planning/setlist.js';
 import { SpotifyApiError } from '../spotify/client.js';
+import { planIdsOf, skipInputFor, skippedPlanIdsOf, skipWordsOf } from '../mappings/planIds.js';
 import { syncMapping, type MappingResult } from '../sync/runner.js';
+import { MAX_PLANS, MAX_SKIP_WORDS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
 import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
 import { hasPlaceholders, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
 import { pcoId, spotifyId } from './connections.js';
@@ -27,18 +29,27 @@ const playlistChoice = z.union([
 ]);
 type PlaylistChoice = z.infer<typeof playlistChoice>;
 
+const planIds = z.array(pcoId).min(1).max(MAX_PLANS);
+
 const createSchema = z
   .object({
     type: z.enum(['setlist', 'songbook', 'plan']),
     serviceTypeId: pcoId,
     planId: pcoId.optional(),
+    planIds: planIds.optional(),
     playlist: playlistChoice,
     weeksBack: weeks.optional(),
     weeksAhead: weeks.optional(),
     confirmReplace: z.boolean().default(false),
   })
-  .refine((b) => b.type !== 'plan' || b.planId !== undefined, { message: 'planId is required for a plan playlist', path: ['planId'] })
-  .refine((b) => b.type === 'plan' || b.planId === undefined, { message: 'planId is only for plan playlists', path: ['planId'] });
+  .refine((b) => b.type !== 'plan' || b.planId !== undefined || b.planIds !== undefined, {
+    message: 'planIds is required for a plan playlist',
+    path: ['planIds'],
+  })
+  .refine((b) => b.type === 'plan' || (b.planId === undefined && b.planIds === undefined), {
+    message: 'planIds is only for plan playlists',
+    path: ['planIds'],
+  });
 
 const patchSchema = z
   .object({
@@ -46,6 +57,8 @@ const patchSchema = z
     // What the playlist follows. The kind can't change: each kind keeps different settings and history.
     serviceTypeId: pcoId.optional(),
     planId: pcoId.optional(),
+    planIds: planIds.optional(),
+    skipWords: z.array(z.string()).max(MAX_SKIP_WORDS).optional(),
     enabled: z.boolean().optional(),
     public: z.boolean().optional(),
     weeksBack: weeks.optional(),
@@ -58,6 +71,8 @@ const patchSchema = z
 const idParams = z.object({ id: z.string().min(1).max(64) });
 const pinSchema = z.object({ planId: pcoId.nullable() });
 const chooseSchema = z.object({ planId: pcoId });
+const skipSchema = z.object({ planId: pcoId });
+const skipParams = z.object({ id: z.string().min(1).max(64), planId: pcoId });
 
 /** Refuses a name with unknown placeholders, or any placeholder on a songbook (same rules and words as the form). */
 function checkName(name: string, type: PlaylistType): void {
@@ -78,7 +93,7 @@ async function pcoLookup<T>(fn: () => Promise<T>, code: string, message: string)
 /** Per-request cache of live PCO names (service types once, plans once each). Failures give null. */
 function nameCache(pco: PcoClient | null) {
   let types: Promise<Map<string, string> | null> | null = null;
-  const plans = new Map<string, Promise<string | null>>();
+  const plans = new Map<string, Promise<PlanSummary | null>>();
   return {
     async serviceType(id: string | null): Promise<string | null> {
       if (!pco || !id) return null;
@@ -88,20 +103,25 @@ function nameCache(pco: PcoClient | null) {
         .catch(() => null);
       return (await types)?.get(id) ?? null;
     },
-    plan(serviceTypeId: string | null, planId: string | null): Promise<string | null> {
+    planSummary(serviceTypeId: string | null, planId: string | null): Promise<PlanSummary | null> {
       if (!pco || !serviceTypeId || !planId) return Promise.resolve(null);
       const key = `${serviceTypeId}/${planId}`;
       let p = plans.get(key);
       if (!p) {
-        p = pco
-          .getPlan(serviceTypeId, planId)
-          .then((x) => x.title)
-          .catch(() => null);
+        p = pco.getPlan(serviceTypeId, planId).catch(() => null);
         plans.set(key, p);
       }
       return p;
     },
+    async plan(serviceTypeId: string | null, planId: string | null): Promise<string | null> {
+      return (await this.planSummary(serviceTypeId, planId))?.title ?? null;
+    },
   };
+}
+
+/** The plan that starts first (ties keep the chosen order). */
+function earliestPlan(plans: PlanSummary[]): PlanSummary {
+  return plans.reduce((a, p) => (p.firstTimeStart.getTime() < a.firstTimeStart.getTime() ? p : a));
 }
 
 function parseJson<T>(json: string | null): T | null {
@@ -139,6 +159,10 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   };
 
   async function view(m: MappingRow, names: ReturnType<typeof nameCache>) {
+    const ids = planIdsOf(m);
+    const found = (await Promise.all(ids.map((id) => names.planSummary(m.serviceTypeId, id)))).filter((p): p is PlanSummary => p !== null);
+    const tz = s.settings.get('orgTimeZone');
+    const live = s.pcoConnected();
     return {
       id: m.id,
       type: m.type,
@@ -148,6 +172,12 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       serviceTypeName: await names.serviceType(m.serviceTypeId),
       planId: m.planId,
       planTitle: m.type === 'plan' ? await names.plan(m.serviceTypeId, m.planId) : null,
+      planIds: ids,
+      // The plans Planning Center still has, in chosen order; ones it no longer has are counted, not listed.
+      plans: found.map((p) => ({ id: p.id, title: p.title, date: localDay(p.firstTimeStart, tz) })),
+      missingPlanCount: live ? ids.length - found.length : 0,
+      skipWords: skipWordsOf(m),
+      skippedPlanIds: [...skippedPlanIdsOf(db, m.id)],
       spotifyPlaylistId: m.spotifyPlaylistId,
       public: m.isPublic,
       enabled: m.enabled,
@@ -172,10 +202,13 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   const namePlan = (p: PlanSummary) => ({ title: p.title, date: localDay(p.firstTimeStart, s.settings.get('orgTimeZone')) });
 
   /** The next plan of a service type that hasn't ended: what a new setlist will most likely follow. */
-  async function nextPlan(serviceTypeId: string): Promise<PlanSummary | null> {
+  async function nextPlan(serviceTypeId: string, m: MappingRow | null = null): Promise<PlanSummary | null> {
     const now = s.now();
-    const plans = await s.pco().listPlans(serviceTypeId, { from: new Date(now.getTime() - 86_400_000), to: new Date(now.getTime() + 90 * 86_400_000) });
-    return plans.filter((p) => p.lastTimeEnd.getTime() > now.getTime()).sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime())[0] ?? null;
+    const listed = await s.pco().listPlans(serviceTypeId, { from: new Date(now.getTime() - 86_400_000), to: new Date(now.getTime() + 90 * 86_400_000) });
+    const input = m
+      ? skipInputFor(s, m)
+      : { skippedPlanIds: new Set<string>(), playlistWords: [], globalWords: s.settings.get('skipWords'), pinnedPlanId: null };
+    return withoutSkipped(listed, input).filter((p) => p.lastTimeEnd.getTime() > now.getTime()).sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime())[0] ?? null;
   }
 
   /**
@@ -191,10 +224,20 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   async function currentNamePlan(m: MappingRow): Promise<PlanSummary | null> {
     if (!m.serviceTypeId || m.type === 'songbook') return null;
     const st = m.serviceTypeId;
-    const id = m.type === 'plan' ? m.planId : m.currentPlanId;
     try {
-      if (id) return await s.pco().getPlan(st, id);
-      return m.type === 'setlist' ? await nextPlan(st) : null;
+      if (m.type === 'plan') {
+        const found: PlanSummary[] = [];
+        for (const pid of planIdsOf(m)) {
+          try {
+            found.push(await s.pco().getPlan(st, pid));
+          } catch (e) {
+            if (!(e instanceof PcoHttpError && e.status === 404)) throw e;
+          }
+        }
+        return found.sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime())[0] ?? null;
+      }
+      if (m.currentPlanId) return await s.pco().getPlan(st, m.currentPlanId);
+      return m.type === 'setlist' ? await nextPlan(st, m) : null;
     } catch (e) {
       if (e instanceof PcoHttpError) return null;
       throw e;
@@ -311,8 +354,13 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
     let defaultName: string;
     let plan: PlanSummary | null = null;
+    let chosenIds: string[] = [];
     if (b.type === 'plan') {
-      plan = await pcoLookup(() => pco.getPlan(st.id, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
+      chosenIds = [...new Set(b.planIds ?? [b.planId!])];
+      const looked = await Promise.all(
+        chosenIds.map((pid) => pcoLookup(() => pco.getPlan(st.id, pid), 'unknown_plan', 'That plan was not found in Planning Center')),
+      );
+      plan = earliestPlan(looked);
       defaultName = plan.title ?? `${st.name} – ${localDay(plan.firstTimeStart, s.settings.get('orgTimeZone'))}`;
     } else {
       defaultName = `${st.name} – ${b.type === 'setlist' ? 'Setlist' : 'Songbook'}`;
@@ -332,7 +380,8 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       name: playlist.name,
       nameTemplate,
       serviceTypeId: st.id,
-      planId: b.type === 'plan' ? b.planId! : null,
+      planId: plan && b.type === 'plan' ? plan.id : null,
+      planIdsJson: b.type === 'plan' ? JSON.stringify(chosenIds) : null,
       spotifyPlaylistId: playlist.id,
       isPublic: playlist.public,
       windowWeeksBack: b.weeksBack ?? DEFAULT_WEEKS_BACK,
@@ -352,6 +401,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
         nameTemplate: row.nameTemplate,
         serviceTypeId: row.serviceTypeId,
         planId: row.planId,
+        planIds: b.type === 'plan' ? chosenIds : null,
         spotifyPlaylistId: row.spotifyPlaylistId,
         public: row.isPublic,
         createdPlaylist: 'create' in b.playlist,
@@ -368,14 +418,35 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     const b = patchSchema.parse(req.body);
     const m0 = getRow(id);
     const changes: Partial<typeof mappings.$inferInsert> = {};
+    let skipWordsChanged = false;
 
     // Following another service type or plan: checked against Planning Center, then the playlist starts afresh
     // (no pin, no same-day choices, no current plan) and re-syncs. The Spotify playlist and its name stay.
     const stChanged = b.serviceTypeId !== undefined && b.serviceTypeId !== m0.serviceTypeId;
-    const planChanged = b.planId !== undefined && b.planId !== m0.planId;
-    if (b.planId !== undefined && m0.type !== 'plan') throw new ApiError(400, 'plan_only_for_plan', 'Only a plan playlist follows one plan');
+    const requestedIds = b.planIds ?? (b.planId !== undefined ? [b.planId] : undefined);
+    const newIds = requestedIds ? [...new Set(requestedIds)] : undefined;
+    const currentIds = planIdsOf(m0);
+    const planChanged = newIds !== undefined && (newIds.length !== currentIds.length || newIds.some((x, i) => x !== currentIds[i]));
+    if (newIds !== undefined && m0.type !== 'plan') throw new ApiError(400, 'plan_only_for_plan', 'Only a plan playlist follows plans');
+    if (b.skipWords !== undefined && m0.type === 'plan') {
+      throw new ApiError(400, 'skip_not_for_plans', 'A Plans playlist follows exactly the plans you chose; there is nothing to skip');
+    }
+    if (b.skipWords !== undefined) {
+      let words: string[];
+      try {
+        words = normalizeSkipWords(b.skipWords);
+      } catch (e) {
+        if (e instanceof SkipWordsError) throw new ApiError(400, e.code, e.message);
+        throw e;
+      }
+      const json = words.length ? JSON.stringify(words) : null;
+      if (json !== m0.skipWordsJson) {
+        changes.skipWordsJson = json;
+        skipWordsChanged = true;
+      }
+    }
     if (stChanged && m0.type === 'plan' && !planChanged) {
-      throw new ApiError(400, 'plan_required', 'Choose a plan from the new service type');
+      throw new ApiError(400, 'plan_required', 'Choose plans from the new service type');
     }
     const followChanged = stChanged || planChanged;
     if (followChanged) {
@@ -383,10 +454,16 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       if (stChanged && !(await s.pco().listServiceTypes()).some((t) => t.id === st)) {
         throw new ApiError(400, 'unknown_service_type', 'That service type was not found in Planning Center');
       }
-      if (planChanged) await pcoLookup(() => s.pco().getPlan(st, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
+      let first: PlanSummary | null = null;
+      if (planChanged) {
+        const looked = await Promise.all(
+          newIds!.map((pid) => pcoLookup(() => s.pco().getPlan(st, pid), 'unknown_plan', 'That plan was not found in Planning Center')),
+        );
+        first = earliestPlan(looked);
+      }
       Object.assign(changes, {
         serviceTypeId: st,
-        ...(planChanged ? { planId: b.planId! } : {}),
+        ...(first ? { planId: first.id, planIdsJson: JSON.stringify(newIds) } : {}),
         pinnedPlanId: null,
         currentPlanId: null,
         state: 'ok',
@@ -396,7 +473,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       });
     }
     // Name rendering below sees what the playlist will follow.
-    const m: MappingRow = { ...m0, ...(followChanged ? { serviceTypeId: changes.serviceTypeId!, planId: changes.planId ?? m0.planId, currentPlanId: null } : {}) };
+    const m: MappingRow = { ...m0, ...(followChanged ? { serviceTypeId: changes.serviceTypeId!, planId: changes.planId ?? m0.planId, planIdsJson: changes.planIdsJson ?? m0.planIdsJson, currentPlanId: null } : {}) };
 
     // A name with placeholders becomes the template; the playlist gets it filled from the plan it follows now.
     let wantedName: string | undefined;
@@ -463,6 +540,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       changes.spotifyPlaylistId !== undefined ||
       changes.windowWeeksBack !== undefined ||
       changes.windowWeeksAhead !== undefined ||
+      skipWordsChanged ||
       changes.enabled === true;
     const sync = resync ? await syncNow(id, req.actor!) : null;
     return { mapping: await view(getRow(id), liveNames()), sync };
@@ -521,6 +599,8 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     if (m.type !== 'setlist') throw new ApiError(400, 'not_a_setlist', 'Only setlists can be pinned');
     if (planId !== null) await futureSetlistPlan(m, planId);
     db.update(mappings).set({ pinnedPlanId: planId, updatedAt: s.now() }).where(eq(mappings.id, id)).run();
+    // Pinning a plan is asking for it, so a skip on it no longer applies.
+    if (planId !== null) db.delete(mappingSkip).where(and(eq(mappingSkip.mappingId, id), eq(mappingSkip.planId, planId))).run();
     audit(db, {
       actor: req.actor!,
       action: 'mapping.pinned',
@@ -529,6 +609,44 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       before: { pinnedPlanId: m.pinnedPlanId },
       after: { pinnedPlanId: planId },
     });
+    const sync = await syncNow(id, req.actor!);
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+
+  /** Setlists and songbooks pick plans from the service type's calendar; a Plans playlist already lists exactly its plans. */
+  function skippable(m: MappingRow): void {
+    if (m.type === 'plan') throw new ApiError(400, 'skip_not_for_plans', 'A Plans playlist follows exactly the plans you chose; there is nothing to skip');
+  }
+
+  app.post('/api/mappings/:id/skip', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { planId } = skipSchema.parse(req.body);
+    const m = getRow(id);
+    skippable(m);
+    const actor = req.actor!;
+    // The plan isn't checked against Planning Center: a plan that has gone is harmless to skip.
+    db.insert(mappingSkip)
+      .values({ mappingId: id, planId, skippedBy: actor.kind === 'user' ? actor.userId : null, skippedAt: s.now() })
+      .onConflictDoNothing()
+      .run();
+    if (m.pinnedPlanId === planId) db.update(mappings).set({ pinnedPlanId: null, updatedAt: s.now() }).where(eq(mappings.id, id)).run();
+    audit(db, {
+      actor,
+      action: 'plan.skipped',
+      targetType: 'mapping',
+      targetId: id,
+      after: { planId, ...(m.pinnedPlanId === planId ? { unpinned: true } : {}) },
+    });
+    const sync = await syncNow(id, actor);
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+
+  app.delete('/api/mappings/:id/skip/:planId', { preHandler: requireUser }, async (req) => {
+    const { id, planId } = skipParams.parse(req.params);
+    const m = getRow(id);
+    skippable(m);
+    db.delete(mappingSkip).where(and(eq(mappingSkip.mappingId, id), eq(mappingSkip.planId, planId))).run();
+    audit(db, { actor: req.actor!, action: 'plan.unskipped', targetType: 'mapping', targetId: id, after: { planId } });
     const sync = await syncNow(id, req.actor!);
     return { mapping: await view(getRow(id), liveNames()), sync };
   });
