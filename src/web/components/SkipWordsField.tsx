@@ -7,12 +7,15 @@ interface Props {
   help: string;
   value: string[];
   onChange: (value: string[]) => void;
+  /** A problem from saving (the server's message), shown like the field's own. */
+  error?: string;
 }
 
 /** A list of words as removable chips. Enter or a comma adds the typed word; the words are cleaned the way the server cleans them. */
-export function SkipWordsField({ id, label, help, value, onChange }: Props) {
+export function SkipWordsField({ id, label, help, value, onChange, error: saveError }: Props) {
   const [draft, setDraft] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [typedError, setError] = useState<string | null>(null);
+  const error = typedError ?? saveError ?? null;
 
   /** Adds the typed text (it may hold several comma-separated words). Returns false when it was refused. */
   const commit = (text: string): boolean => {

@@ -78,4 +78,25 @@ describe('PlanList', () => {
     expect(screen.queryByText('Next')).not.toBeInTheDocument();
     expect(calls[0]!.url).toMatch(/from=.*&to=|to=.*&from=/);
   });
+
+  it('fetches a 52-weeks-each-way songbook in two requests within 400 days and lists both parts', async () => {
+    const now = Date.now();
+    const at = (d: number) => new Date(now + d * 86_400_000).toISOString();
+    const calls = mockApi({
+      'GET /api/pco/service-types/st1/plans': (c: { url: string }) => {
+        const q = new URLSearchParams(c.url.split('?')[1]);
+        return new Date(q.get('from')!).getTime() < now - 86_400_000 * 10
+          ? [plan('back', 'Last spring', at(-200))]
+          : [plan('ahead', 'Next summer', at(200))];
+      },
+    } as Record<string, Handler | object>);
+    renderWithProviders(<PlanList m={mapping({ type: 'songbook', weeksBack: 52, weeksAhead: 52 })} globalWords={[]} />);
+    expect(await row(/Last spring/)).toBeInTheDocument();
+    expect(await row(/Next summer/)).toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+    for (const c of calls) {
+      const q = new URLSearchParams(c.url.split('?')[1]);
+      expect((new Date(q.get('to')!).getTime() - new Date(q.get('from')!).getTime()) / 86_400_000).toBeLessThanOrEqual(400);
+    }
+  });
 });

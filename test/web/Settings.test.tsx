@@ -51,6 +51,18 @@ describe('Settings: skip words', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ skipWords: ['Wedding', 'Funeral'] }));
   });
 
+  it('shows a skip_words_invalid error under the field', async () => {
+    base({ 'PATCH /api/settings': reply(400, { code: 'skip_words_invalid', error: 'Too many skip words.' }) });
+    renderWithProviders(<Settings />, { route: '/settings#skip-words' });
+    const input = await screen.findByLabelText('Skip plans in every playlist whose title contains');
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.type(input, 'Funeral{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    const err = await screen.findByText('Too many skip words.');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(err).toHaveAttribute('id', 'skip-words-err');
+  });
+
   it('removes a chip with its button', async () => {
     const calls = base({ 'PATCH /api/settings': { ...settings, skipWords: [] } });
     renderWithProviders(<Settings />, { route: '/settings' });

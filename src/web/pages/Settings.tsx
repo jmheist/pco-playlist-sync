@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
@@ -70,7 +71,10 @@ function GeneralSettings() {
       setSaved(true);
       void qc.invalidateQueries({ queryKey: ['updates'] });
     },
-    onError: (e) => setErrors(issuesOf(e) ?? { '': friendlyError(e) }),
+    onError: (e) =>
+      setErrors(
+        e instanceof ApiError && e.code === 'skip_words_invalid' ? { skipWords: friendlyError(e) } : (issuesOf(e) ?? { '': friendlyError(e) }),
+      ),
   });
 
   if (settings.isPending) return <p className="muted">Loading…</p>;
@@ -154,8 +158,8 @@ function GeneralSettings() {
         help="Applies to every setlist and songbook. To skip words in just one playlist, add them on that playlist's Edit form."
         value={values.skipWords}
         onChange={setWords}
+        error={errors.skipWords}
       />
-      {errors.skipWords && <p className="field-error">{errors.skipWords}</p>}
       <p className="muted small">Planning Center time zone: {settings.data.orgTimeZone} (taken from Planning Center).</p>
       {errors[''] && (
         <p className="error" role="alert">
@@ -515,7 +519,20 @@ function ChangePassword() {
   );
 }
 
+/** Opened at /settings#skip-words: bring that field into view and focus it once the form has loaded. */
+function useFocusSkipWords() {
+  const { hash } = useLocation();
+  const loaded = useQuery({ queryKey: ['settings'], queryFn: api.settings }).isSuccess;
+  useEffect(() => {
+    if (!loaded || hash !== '#skip-words') return;
+    const el = document.getElementById('skip-words');
+    el?.scrollIntoView?.({ block: 'center' });
+    el?.focus();
+  }, [loaded, hash]);
+}
+
 export function Settings() {
+  useFocusSkipWords();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   return (
     <>

@@ -9,15 +9,28 @@ import { planLabel } from './MappingForm';
 const DAY_MS = 86_400_000;
 const SETLIST_ROWS = 6;
 
-/** Plans of a songbook's window (weeks back to weeks ahead of today), cached per service type and day. */
+const MAX_RANGE_DAYS = 400;
+
+/** Plans of a songbook's window (weeks back to weeks ahead of now). A window past the server's range limit is fetched as a past and a future request. */
 function useWindow(m: Mapping, enabled: boolean) {
   const today = new Date().toISOString().slice(0, 10);
-  const start = new Date(`${today}T00:00:00.000Z`).getTime();
-  const from = new Date(start - m.weeksBack * 7 * DAY_MS).toISOString();
-  const to = new Date(start + m.weeksAhead * 7 * DAY_MS).toISOString();
   return useQuery({
-    queryKey: ['plans', m.serviceTypeId, 'songbook', from, to],
-    queryFn: () => api.plans(m.serviceTypeId!, { from, to }),
+    queryKey: ['plans', m.serviceTypeId, 'songbook', m.weeksBack, m.weeksAhead, today],
+    queryFn: async () => {
+      const now = Date.now();
+      const from = now - m.weeksBack * 7 * DAY_MS;
+      const to = now + m.weeksAhead * 7 * DAY_MS;
+      const iso = (t: number) => new Date(t).toISOString();
+      const ranges =
+        to - from > MAX_RANGE_DAYS * DAY_MS
+          ? [
+              { from: iso(from), to: iso(now) },
+              { from: iso(now), to: iso(to) },
+            ]
+          : [{ from: iso(from), to: iso(to) }];
+      const parts = await Promise.all(ranges.map((r) => api.plans(m.serviceTypeId!, r)));
+      return [...new Map(parts.flat().map((p) => [p.id, p])).values()];
+    },
     enabled: enabled && m.serviceTypeId !== null,
   });
 }
