@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import type { PlanSong, ReviewReason, SpotifyTrack } from '../../shared/types';
 import { api, ApiError, friendlyError, type ReviewItem } from '../api';
@@ -19,6 +19,14 @@ const LINK_KINDS: Record<string, string> = { spotify: 'Spotify', youtube: 'YouTu
 
 type Key = { songId: string; arrangementId: string | null };
 const sameKey = (a: Key, b: Key) => a.songId === b.songId && a.arrangementId === b.arrangementId;
+const keyId = (k: Key) => `${k.songId}:${k.arrangementId ?? ''}`;
+
+/** A song matched during this visit, kept as a one-line row until the page is left. */
+interface CollapsedSong {
+  key: Key;
+  title: string;
+  track: SpotifyTrack;
+}
 
 /** Router state a "Change match" link may carry: the song's PCO title and author for the heading. */
 export interface FocusState {
@@ -26,12 +34,12 @@ export interface FocusState {
   author?: string | null;
 }
 
-/** Saves a choice; the review list drops the song at once and the playlists that use it re-sync on the server. */
-function useChoose(onDone: (msg: string) => void) {
+/** Saves a choice; the server's review list drops the song and the playlists that use it re-sync on the server. */
+function useChoose(onDone: (msg: string, track: SpotifyTrack) => void) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ key, trackId }: { key: Key; trackId: string }) => api.chooseTrack(key.songId, key.arrangementId, trackId),
-    onSuccess: (res, { key }) => {
+    mutationFn: ({ key, track }: { key: Key; track: SpotifyTrack }) => api.chooseTrack(key.songId, key.arrangementId, track.id),
+    onSuccess: (res, { key, track }) => {
       qc.setQueryData<ReviewItem[]>(['review'], (old) => old?.filter((i) => !sameKey(i, key)));
       void qc.invalidateQueries({ queryKey: ['review'] });
       void qc.invalidateQueries({ queryKey: ['review-count'] });
@@ -42,13 +50,18 @@ function useChoose(onDone: (msg: string) => void) {
       let msg = 'Match saved.';
       if (updated) msg += ` ${plural(updated, 'playlist')} updated.`;
       if (failed) msg += ` ${plural(failed, 'playlist')} couldn’t sync; check the dashboard.`;
-      onDone(msg);
+      onDone(msg, track);
     },
   });
 }
 
 function SongDetails({ song, fallbackTitle }: { song: PlanSong | null; fallbackTitle: string }) {
-  if (!song) return <h2 className="review-title">{fallbackTitle}</h2>;
+  if (!song)
+    return (
+      <h2 className="review-title" tabIndex={-1}>
+        {fallbackTitle}
+      </h2>
+    );
   const rows: [string, string | number | null][] = [
     ['Author', song.author],
     ['CCLI', song.ccli],
@@ -58,7 +71,9 @@ function SongDetails({ song, fallbackTitle }: { song: PlanSong | null; fallbackT
   ];
   return (
     <>
-      <h2 className="review-title">{song.title}</h2>
+      <h2 className="review-title" tabIndex={-1}>
+        {song.title}
+      </h2>
       <dl className="facts">
         {rows
           .filter(([, v]) => v !== null && v !== '')
@@ -158,11 +173,11 @@ function SearchBox({ songKey, onUse, busy }: { songKey: Key; onUse: (t: SpotifyT
   );
 }
 
-function ReviewRow({ item, onSaved }: { item: ReviewItem; onSaved: (msg: string) => void }) {
+function ReviewRow({ item, onSaved }: { item: ReviewItem; onSaved: (msg: string, track: SpotifyTrack) => void }) {
   const choose = useChoose(onSaved);
-  const use = (t: SpotifyTrack) => choose.mutate({ key: item, trackId: t.id });
+  const use = (t: SpotifyTrack) => choose.mutate({ key: item, track: t });
   return (
-    <article className="review-item">
+    <article className="review-item" data-song-key={keyId(item)}>
       <div className="review-song">
         <SongDetails song={item.song} fallbackTitle={item.song.title} />
         <p className="review-reason">{REASONS[item.reason]}</p>
@@ -186,14 +201,25 @@ function ReviewRow({ item, onSaved }: { item: ReviewItem; onSaved: (msg: string)
 }
 
 /** One song from ?songId=: its review item if it has one, else a fresh search (to change a confident match). */
-function FocusedSong({ songKey, items, onSaved }: { songKey: Key; items: ReviewItem[]; onSaved: (msg: string) => void }) {
+function FocusedSong({
+  songKey,
+  items,
+  onSaved,
+  title,
+}: {
+  songKey: Key;
+  items: ReviewItem[];
+  onSaved: (msg: string, track: SpotifyTrack) => void;
+  /** Overrides the heading when the router state has none (a collapsed row being changed). */
+  title?: string;
+}) {
   const location = useLocation();
   const state = (location.state ?? {}) as FocusState;
   const item = items.find((i) => sameKey(i, songKey));
   const [saved, setSaved] = useState(false);
-  const choose = useChoose((msg) => {
+  const choose = useChoose((msg, track) => {
     setSaved(true);
-    onSaved(msg);
+    onSaved(msg, track);
   });
   const suggestions = useQuery({
     queryKey: ['review-search', songKey.songId, songKey.arrangementId, null],
@@ -201,12 +227,14 @@ function FocusedSong({ songKey, items, onSaved }: { songKey: Key; items: ReviewI
     enabled: !item,
   });
   if (item && !saved) return <ReviewRow item={item} onSaved={onSaved} />;
-  const use = (t: SpotifyTrack) => choose.mutate({ key: songKey, trackId: t.id });
+  const use = (t: SpotifyTrack) => choose.mutate({ key: songKey, track: t });
   const noQuery = suggestions.error instanceof ApiError && suggestions.error.code === 'query_required';
   return (
-    <article className="review-item">
+    <article className="review-item" data-song-key={keyId(songKey)}>
       <div className="review-song">
-        <h2 className="review-title">{state.title ?? 'This song'}</h2>
+        <h2 className="review-title" tabIndex={-1}>
+          {title ?? state.title ?? 'This song'}
+        </h2>
         {state.author && <p className="muted">{state.author}</p>}
         <p className="muted small">Choose another Spotify track. The choice is saved for this arrangement and every playlist using it re-syncs.</p>
       </div>
@@ -232,12 +260,85 @@ function FocusedSong({ songKey, items, onSaved }: { songKey: Key; items: ReviewI
   );
 }
 
+/** A song whose track is chosen: one line with the match and a way to change it. */
+function CollapsedRow({ entry, onChange }: { entry: CollapsedSong; onChange: () => void }) {
+  return (
+    <article className="review-item is-collapsed" data-song-key={keyId(entry.key)}>
+      <h2 className="review-title" tabIndex={-1}>
+        {entry.title}
+      </h2>
+      <p className="review-matched">
+        Matched to {entry.track.name} – {entry.track.artists[0] ?? 'Unknown artist'}
+      </p>
+      <button type="button" className="secondary" onClick={onChange}>
+        Change
+      </button>
+    </article>
+  );
+}
+
+function moveFocusTo(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (typeof el.scrollIntoView !== 'function') return;
+  const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  (el.closest('article') ?? el).scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+}
+
+/** The list view: songs in the order first seen, so a matched one collapses in place instead of vanishing. */
+function ReviewList({ items, onSaved, statusRef }: { items: ReviewItem[]; onSaved: (msg: string) => void; statusRef: React.RefObject<HTMLElement | null> }) {
+  const [collapsed, setCollapsed] = useState<CollapsedSong[]>([]);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const [focusReq, setFocusReq] = useState<{ id: number; target: string | null } | null>(null);
+  const order = useRef<Key[]>([]);
+  const root = useRef<HTMLDivElement>(null);
+  for (const i of items) if (!order.current.some((k) => sameKey(k, i))) order.current.push({ songId: i.songId, arrangementId: i.arrangementId });
+
+  useEffect(() => {
+    if (!focusReq) return;
+    if (focusReq.target === null) moveFocusTo(statusRef.current);
+    else {
+      const article = [...(root.current?.querySelectorAll<HTMLElement>('[data-song-key]') ?? [])].find((a) => a.dataset.songKey === focusReq.target);
+      moveFocusTo(article?.querySelector<HTMLElement>('h2'));
+    }
+  }, [focusReq, statusRef]);
+
+  const matched = (key: Key, title: string, msg: string, track: SpotifyTrack) => {
+    const done = [...collapsed.filter((c) => !sameKey(c.key, key)), { key, title, track }];
+    setCollapsed(done);
+    setExpanded((e) => e.filter((id) => id !== keyId(key)));
+    onSaved(msg);
+    const at = order.current.findIndex((k) => sameKey(k, key));
+    const next = order.current.slice(at + 1).find((k) => !done.some((c) => sameKey(c.key, k)));
+    setFocusReq({ id: (focusReq?.id ?? 0) + 1, target: next ? keyId(next) : null });
+  };
+
+  const ids = new Set(items.map(keyId));
+  return (
+    <div ref={root}>
+      {items.length === 0 && collapsed.length === 0 && <p className="empty">Nothing needs review. Every song has a confident match.</p>}
+      {items.length === 0 && collapsed.length > 0 && <p className="empty">All done. Every song has a match.</p>}
+      {order.current.map((key) => {
+        const id = keyId(key);
+        const done = collapsed.find((c) => sameKey(c.key, key));
+        if (done && expanded.includes(id)) {
+          return <FocusedSong key={`${id}:open`} songKey={key} items={[]} title={done.title} onSaved={(msg, track) => matched(key, done.title, msg, track)} />;
+        }
+        if (done) return <CollapsedRow key={id} entry={done} onChange={() => setExpanded((e) => [...e, id])} />;
+        const item = ids.has(id) ? items.find((i) => keyId(i) === id) : undefined;
+        return item ? <ReviewRow key={id} item={item} onSaved={(msg, track) => matched(key, item.song.title, msg, track)} /> : null;
+      })}
+    </div>
+  );
+}
+
 export function Review() {
   const [params] = useSearchParams();
   const songId = params.get('songId');
   const focus: Key | null = songId ? { songId, arrangementId: params.get('arrangementId') || null } : null;
   const review = useQuery({ queryKey: ['review'], queryFn: api.review });
   const [message, setMessage] = useState('');
+  const statusRef = useRef<HTMLParagraphElement>(null);
 
   return (
     <>
@@ -255,7 +356,7 @@ export function Review() {
           <Link to="/review">See all songs that need review</Link>
         </p>
       ) : null}
-      <p role="status" className={message ? 'ok' : 'visually-hidden'}>
+      <p role="status" tabIndex={-1} ref={statusRef} className={message ? 'ok' : 'visually-hidden'}>
         {message}
       </p>
       {review.isPending && <p className="muted">Loading…</p>}
@@ -267,10 +368,8 @@ export function Review() {
       {review.isSuccess &&
         (focus ? (
           <FocusedSong key={`${focus.songId}:${focus.arrangementId ?? ''}`} songKey={focus} items={review.data} onSaved={setMessage} />
-        ) : review.data.length === 0 ? (
-          <p className="empty">Nothing needs review. Every song has a confident match.</p>
         ) : (
-          review.data.map((item) => <ReviewRow key={`${item.songId}:${item.arrangementId ?? ''}`} item={item} onSaved={setMessage} />)
+          <ReviewList items={review.data} onSaved={setMessage} statusRef={statusRef} />
         ))}
     </>
   );

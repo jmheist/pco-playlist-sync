@@ -1303,6 +1303,27 @@ button:disabled {
 .review-title {
   font-size: 1.35rem;
 }
+.review-item.is-collapsed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 1.25rem;
+  margin: 0.6rem 0;
+}
+.review-item.is-collapsed .review-title {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.review-matched {
+  margin: 0;
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--ink);
+}
+.review-item.is-collapsed button {
+  margin-left: auto;
+}
 .review-song .facts {
   grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
   margin-bottom: 0.9rem;
