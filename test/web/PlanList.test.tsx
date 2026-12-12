@@ -99,4 +99,21 @@ describe('PlanList', () => {
       expect((new Date(q.get('to')!).getTime() - new Date(q.get('from')!).getTime()) / 86_400_000).toBeLessThanOrEqual(400);
     }
   });
+
+  it('the pinned plan has a Skip button that POSTs the skip', async () => {
+    const calls = base({ 'POST /api/mappings/m1/skip': result() });
+    renderWithProviders(<PlanList m={mapping({ pinnedPlanId: 'p2' })} globalWords={[]} />);
+    const r2 = await row(/Christmas morning/);
+    expect(within(r2).getByText('Pinned')).toBeInTheDocument();
+    await userEvent.click(within(r2).getByRole('button', { name: /^Skip .*Christmas morning/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/api/mappings/m1/skip', body: { planId: 'p2' } }));
+  });
+
+  it('shows no statuses or buttons until the global skip words have loaded', async () => {
+    base();
+    renderWithProviders(<PlanList m={mapping()} globalWords={undefined} />);
+    await row(/Funeral for Smith/);
+    expect(screen.queryByText('Next')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 });

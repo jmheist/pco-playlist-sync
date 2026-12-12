@@ -23,6 +23,8 @@ export function usePlanWindow(serviceTypeId: string, enabled = true) {
   });
 }
 
+const UNLOADED_LABEL = 'A plan that couldn’t be loaded right now';
+
 interface Row {
   id: string;
   label: string;
@@ -46,6 +48,10 @@ export function PlanChecklist({ id, serviceTypeId, value, onChange, keepIds = []
   const rows: Row[] = (plans.data ?? []).map((p: Plan) => ({ id: p.id, label: planLabel(p), sort: p.firstTimeStart }));
   for (const k of keepPlans) {
     if (keepIds.includes(k.id) && !rows.some((r) => r.id === k.id)) rows.push({ id: k.id, label: planRefLabel(k), sort: k.date });
+  }
+  // Chosen plans with no label (their Planning Center lookup failed) stay in the list so they can still be unchecked.
+  for (const k of keepIds) {
+    if (!rows.some((r) => r.id === k)) rows.push({ id: k, label: UNLOADED_LABEL, sort: '\uffff' });
   }
   rows.sort((a, b) => a.sort.localeCompare(b.sort));
   const full = value.length >= MAX_PLANS;

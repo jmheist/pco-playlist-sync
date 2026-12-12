@@ -43,8 +43,8 @@ function useSetlistPlans(m: Mapping, enabled: boolean) {
   });
 }
 
-/** The plans a setlist or songbook looks at, and whether each is skipped; skips are made and undone here. */
-export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: string[]; onEdit?: () => void }) {
+/** The plans a setlist or songbook looks at, and whether each is skipped; skips are made and undone here. `globalWords` is undefined until Settings have loaded: rows then show dates and titles only. */
+export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: string[] | undefined; onEdit?: () => void }) {
   const setlist = m.type === 'setlist';
   const setlistPlans = useSetlistPlans(m, setlist);
   const windowPlans = useWindow(m, !setlist);
@@ -52,16 +52,17 @@ export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: 
   const skip = useMappingMutation((planId: string) => api.skipPlan(m.id, planId));
   const unskip = useMappingMutation((planId: string) => api.unskipPlan(m.id, planId));
 
-  const input: SkipInput = { skippedPlanIds: m.skippedPlanIds, playlistWords: m.skipWords, globalWords, pinnedPlanId: m.pinnedPlanId };
+  const input: SkipInput = { skippedPlanIds: m.skippedPlanIds, playlistWords: m.skipWords, globalWords: globalWords ?? [], pinnedPlanId: m.pinnedPlanId };
   const rows: Plan[] = query.data
     ? setlist
       ? upcomingPlans(query.data).slice(0, SETLIST_ROWS)
       : [...query.data].sort((a, b) => a.firstTimeStart.localeCompare(b.firstTimeStart))
     : [];
-  const nextId = setlist && m.pinnedPlanId === null ? rows.find((p) => skipReason(p, input) === null)?.id : undefined;
+  const ready = globalWords !== undefined;
+  const nextId = ready && setlist && m.pinnedPlanId === null ? rows.find((p) => skipReason(p, input) === null)?.id : undefined;
   const first = rows[0];
   const next = nextId ? rows.find((p) => p.id === nextId) : undefined;
-  const skippingFirst = setlist && m.pinnedPlanId === null && first !== undefined && next !== undefined && next.id !== first.id;
+  const skippingFirst = ready && setlist && m.pinnedPlanId === null && first !== undefined && next !== undefined && next.id !== first.id;
   const busy = skip.isPending || unskip.isPending;
   const error = query.isError ? query.error : (skip.error ?? unskip.error);
 
@@ -84,8 +85,13 @@ export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: 
               <li key={p.id} className="plan-row">
                 <span className="plan-row-label">{label}</span>
                 <span className="plan-row-status">
-                  {p.id === m.pinnedPlanId ? (
-                    <span className="tag">Pinned</span>
+                  {!ready ? null : p.id === m.pinnedPlanId ? (
+                    <>
+                      <span className="tag">Pinned</span>
+                      <button type="button" className="secondary" aria-label={`Skip ${label}`} disabled={busy} onClick={() => skip.mutate(p.id)}>
+                        Skip
+                      </button>
+                    </>
                   ) : reason?.kind === 'plan' ? (
                     <>
                       <span className="tag tag-muted">Skipped</span>

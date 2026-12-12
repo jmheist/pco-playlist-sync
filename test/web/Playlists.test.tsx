@@ -187,6 +187,67 @@ describe('Playlists', () => {
     expect(within(c).getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
+  const unloaded = () => planMapping({ planIds: ['a', 'b'], plans: [], missingPlanIds: [] });
+
+  it('with Planning Center lookups failing, Edit keeps both plans, allows a rename and sends no planIds', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    const rows = within(group).getAllByRole('checkbox', { name: /couldn.t be loaded right now/ });
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toBeChecked();
+    const name = within(c).getByLabelText(/^Playlist name|^Name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Christmas 2');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')).toBeDefined());
+    expect(calls.find((x) => x.method === 'PATCH')!.body).not.toHaveProperty('planIds');
+  });
+
+  it('an unloaded plan can be unchecked, and that is sent', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    await userEvent.click(within(group).getAllByRole('checkbox', { name: /couldn.t be loaded right now/ })[0]!);
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ planIds: ['b'] }));
+  });
+
+  it('Edit selects only the plans Planning Center still has, not one it says is gone', async () => {
+    const m = planMapping({ planIds: ['p8', 'b'], plans: [{ id: 'p8', title: 'Christmas morning', date: '2099-12-25' }], missingPlanIds: ['b'], missingPlanCount: 1 });
+    base({ 'GET /api/mappings': [m] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    expect(within(group).queryAllByRole('checkbox', { checked: true })).toHaveLength(1);
+    expect(within(group).getByRole('checkbox', { name: /Christmas morning/ })).toBeChecked();
+    expect(within(group).queryByRole('checkbox', { name: /couldn.t be loaded/ })).not.toBeInTheDocument();
+  });
+
+  it('Duplicate keeps plans whose lookup failed', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
+    const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
+    const group = await within(panel).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    expect(within(group).getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['a', 'b'] }));
+  });
+
   it('a plan card lists its plans and says how many are gone from Planning Center', async () => {
     const m = planMapping({ planIds: ['p8', 'p9', 'x1', 'x2'], missingPlanCount: 2 });
     base({ 'GET /api/mappings': [m] });

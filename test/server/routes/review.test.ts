@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import type { FastifyInstance } from 'fastify';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import type { Db } from '../../../src/server/db/client.js';
-import { mappings } from '../../../src/server/db/schema.js';
+import { mappings, songMatches } from '../../../src/server/db/schema.js';
 import { SPOTIFY_API_BASE } from '../../mocks/spotify.js';
 import { buildRouteTestApp, connectPco, connectSpotify, setupOwner, useMockServers } from '../../helpers/app.js';
 import { planBuilders, ST, track } from '../../helpers/plans.js';
@@ -192,5 +192,20 @@ describe('review lookup and skipped plans', () => {
     pco.state.requests.length = 0;
     expect((await post('/api/review/choose', { songId: '9', trackId: 'alt9' })).statusCode).toBe(200);
     expect(itemRequests()).toBe(0);
+  });
+});
+
+describe('review lookup and deleted plans', () => {
+  it('skips a plan Planning Center no longer has and keeps looking in the rest', async () => {
+    addPlan('p1', new Date('2026-12-06T15:00:00Z'), ['2']);
+    addPlan('p2', SUNDAY, ['1']);
+    const res0 = await post('/api/mappings', { type: 'plan', serviceTypeId: ST, planIds: ['p1', 'p2'], playlist: { create: {} }, confirmReplace: false });
+    expect(res0.statusCode, res0.body).toBe(201);
+    pco.state.plans[ST] = pco.state.plans[ST]!.filter((p) => p.id !== 'p1');
+    server.use(http.get(/\/plans\/p1\/items/, () => HttpResponse.json({}, { status: 404 }))); // deleted
+    sp.state.catalog.push(track('alt1'));
+    expect((await post('/api/review/choose', { songId: '1', trackId: 'alt1' })).statusCode).toBe(200);
+    const stored = db.select().from(songMatches).where(eq(songMatches.pcoSongId, '1')).get();
+    expect(stored?.pcoLinkAtChoice).toBe('t1'); // read live from p2, not lost to p1's 404
   });
 });

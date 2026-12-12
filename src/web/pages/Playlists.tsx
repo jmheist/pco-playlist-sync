@@ -126,8 +126,9 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const songbook = m.type === 'songbook';
   const isPlan = m.type === 'plan';
   const [serviceTypeId, setServiceTypeId] = useState(m.serviceTypeId ?? '');
-  // Plans still in Planning Center; ones it no longer has are dropped when the set is saved.
-  const foundIds = m.plans ? m.plans.map((p) => p.id) : m.planIds;
+  // The plans the playlist follows: every chosen plan except ones Planning Center says are gone. Plans whose lookup
+  // failed stay selected (shown unlabelled). Saving a changed set sends exactly these ticks, so gone plans drop then.
+  const foundIds = followedPlanIds(m);
   const [planIds, setPlanIds] = useState<string[]>(foundIds);
   const [skipWords, setSkipWords] = useState<string[]>(m.skipWords);
   const hasSkipWords = m.type !== 'plan';
@@ -227,7 +228,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           value={planIds}
           onChange={setPlanIds}
           keepIds={stChanged ? undefined : foundIds}
-          keepPlans={m.plans ?? undefined}
+          keepPlans={m.plans}
         />
       )}
       {(stChanged || planChanged) && (
@@ -373,13 +374,18 @@ function SongList({ m }: { m: Mapping }) {
   );
 }
 
+/** A mapping's chosen plans minus the ones Planning Center says no longer exist. */
+function followedPlanIds(m: Mapping): string[] {
+  return m.planIds.filter((id) => !m.missingPlanIds.includes(id));
+}
+
 /** The add form's starting values for a copy of a playlist: same settings, a new Spotify playlist. */
 export function duplicateOf(m: Mapping): MappingFormInitial {
   return {
     type: m.type,
     serviceTypeId: m.serviceTypeId ?? '',
-    planIds: m.plans ? m.plans.map((p) => p.id) : m.planIds,
-    plans: m.plans ?? undefined,
+    planIds: followedPlanIds(m),
+    plans: m.plans,
     weeksBack: m.weeksBack,
     weeksAhead: m.weeksAhead,
     name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),
@@ -392,7 +398,7 @@ function PlansOfMapping({ m }: { m: Mapping }) {
   const gone = m.missingPlanCount;
   return (
     <>
-      {m.plans && m.plans.length > 0 && (
+      {m.plans.length > 0 && (
         <ul className="plan-refs" aria-label={`Plans on ${m.name}`}>
           {m.plans.map((p) => (
             <li key={p.id}>{planRefLabel(p)}</li>
@@ -450,7 +456,7 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
       {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
-      {m.type !== 'plan' && m.state !== 'frozen' && <PlanList m={m} globalWords={settings.data?.skipWords ?? []} onEdit={editPlaylist} />}
+      {m.type !== 'plan' && m.state !== 'frozen' && <PlanList m={m} globalWords={settings.data?.skipWords} onEdit={editPlaylist} />}
       {del.isError && (
         <p className="error" role="alert">
           {friendlyError(del.error)}

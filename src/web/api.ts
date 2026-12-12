@@ -66,8 +66,10 @@ export interface Mapping {
   planTitle: string | null;
   /** Plans playlists: every chosen plan id (planId is the first). Other kinds: [] or the one plan. */
   planIds: string[];
-  /** The chosen plans still in Planning Center, in date order. */
-  plans: PlanRefLite[] | null;
+  /** The chosen plans Planning Center answered for, in date order. Plans whose lookup failed are in planIds only. */
+  plans: PlanRefLite[];
+  /** Chosen plans Planning Center says no longer exist (planIds minus these is what the playlist follows). */
+  missingPlanIds: string[];
   /** How many chosen plans Planning Center no longer has. */
   missingPlanCount: number;
   /** Setlists and songbooks: words that skip a plan for this playlist only. */

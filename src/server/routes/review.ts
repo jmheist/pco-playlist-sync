@@ -12,6 +12,7 @@ import {
   pcoSpotifyTrackId,
   TrackNotFoundError,
 } from '../matching/resolve.js';
+import { PcoHttpError } from '../pco/http.js';
 import { searchQueries } from '../matching/score.js';
 import { planIdsOf, skipInputFor } from '../mappings/planIds.js';
 import { withoutSkipped } from '../../shared/planSkip.js';
@@ -91,9 +92,14 @@ async function liveSong(ctx: RouteCtx, mappingIds: string[], songId: string, arr
     if (seen.has(p.planId)) continue;
     if (seen.size >= MAX_LOOKUP_PLANS) break;
     seen.add(p.planId);
-    const hit = (await pco.getPlanSongs(p.st, p.planId)).find(
-      (x) => x.songId === songId && (arrangementId === null || x.arrangementId === arrangementId),
-    );
+    let songs: PlanSong[];
+    try {
+      songs = await pco.getPlanSongs(p.st, p.planId);
+    } catch (e) {
+      if (e instanceof PcoHttpError && e.status === 404) continue; // a deleted plan: keep checking the others
+      throw e;
+    }
+    const hit = songs.find((x) => x.songId === songId && (arrangementId === null || x.arrangementId === arrangementId));
     if (hit) return hit;
   }
   return null;

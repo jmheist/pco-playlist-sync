@@ -90,6 +90,18 @@ describe('Plans playlists', () => {
     expect(tooLong.json().code).toBe('skip_words_invalid');
   });
 
+  it('accepts 21 skip words that dedupe to 20 and refuses 21 distinct ones', async () => {
+    addPlan('p1', D1, ['1']);
+    const s = await make('setlist');
+    const words = Array.from({ length: 20 }, (_, i) => `word${i}`);
+    const ok = await send('PATCH', `/api/mappings/${s.id}`, { skipWords: [...words, 'WORD0'] });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().mapping.skipWords).toHaveLength(20);
+    const bad = await send('PATCH', `/api/mappings/${s.id}`, { skipWords: [...words, 'extra'] });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('skip_words_invalid');
+  });
+
   it('patching planIds re-syncs and resets the pin state; planId in a patch means [planId]', async () => {
     addPlan('p1', D1, ['1']);
     addPlan('p2', D2, ['2']);
@@ -135,6 +147,18 @@ describe('missingPlanCount', () => {
     const v = (await send('GET', `/api/mappings/${m.id}`)).json();
     expect(v.plans.map((p: { id: string }) => p.id)).toEqual(['p1']);
     expect(v.missingPlanCount).toBe(1);
+    expect(v.missingPlanIds).toEqual(['p2']);
+  });
+
+  it('lists no missingPlanIds when every lookup failed (5xx)', async () => {
+    addPlan('p1', D1, ['1']);
+    const m = await make('plan', { planIds: ['p1'] });
+    server.use(http.get(`${PCO_MOCK_BASE}/services/v2/service_types/:stId/plans/p1`, () => HttpResponse.json({}, { status: 503 })));
+    const v = (await send('GET', `/api/mappings/${m.id}`)).json();
+    expect(v.planIds).toEqual(['p1']);
+    expect(v.plans).toEqual([]);
+    expect(v.missingPlanIds).toEqual([]);
+    expect(v.missingPlanCount).toBe(0);
   });
 });
 

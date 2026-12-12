@@ -9,7 +9,7 @@ import { localDay } from '../planning/setlist.js';
 import { SpotifyApiError } from '../spotify/client.js';
 import { planIdsOf, skipInputFor, skippedPlanIdsOf, skipWordsOf } from '../mappings/planIds.js';
 import { syncMapping, type MappingResult } from '../sync/runner.js';
-import { MAX_PLANS, MAX_SKIP_WORDS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
+import { MAX_PLANS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
 import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
 import { hasPlaceholders, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
 import { pcoId, spotifyId } from './connections.js';
@@ -58,7 +58,7 @@ const patchSchema = z
     serviceTypeId: pcoId.optional(),
     planId: pcoId.optional(),
     planIds: planIds.optional(),
-    skipWords: z.array(z.string()).max(MAX_SKIP_WORDS).optional(),
+    skipWords: z.array(z.string()).optional(),
     enabled: z.boolean().optional(),
     public: z.boolean().optional(),
     weeksBack: weeks.optional(),
@@ -170,7 +170,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     const lookups = await Promise.all(ids.map((id) => names.planLookup(m.serviceTypeId, id)));
     const found = lookups.flatMap((l) => (l.state === 'found' ? [l.plan] : []));
     // Only a plan Planning Center says is gone counts as missing; a failed lookup is unknown.
-    const missing = lookups.filter((l) => l.state === 'missing').length;
+    const missingPlanIds = ids.filter((_, i) => lookups[i]!.state === 'missing');
     const tz = s.settings.get('orgTimeZone');
     const live = s.pcoConnected();
     return {
@@ -183,9 +183,11 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       planId: m.planId,
       planTitle: m.type === 'plan' ? await names.plan(m.serviceTypeId, m.planId) : null,
       planIds: ids,
-      // The plans Planning Center still has, in chosen order; ones it no longer has are counted, not listed.
+      // The plans Planning Center still has, in chosen order. Ones it says are gone are in missingPlanIds; ones whose
+      // lookup failed are in neither (planIds minus missingPlanIds is the set the playlist follows).
       plans: found.map((p) => ({ id: p.id, title: p.title, date: localDay(p.firstTimeStart, tz) })),
-      missingPlanCount: live ? missing : 0,
+      missingPlanIds: live ? missingPlanIds : [],
+      missingPlanCount: live ? missingPlanIds.length : 0,
       skipWords: skipWordsOf(m),
       skippedPlanIds: [...skippedPlanIdsOf(db, m.id)],
       spotifyPlaylistId: m.spotifyPlaylistId,
@@ -425,7 +427,20 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
   app.patch('/api/mappings/:id', { preHandler: requireUser }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const b = patchSchema.parse(req.body);
+    // Normalize skipWords first so its own errors (too many / too long) answer skip_words_invalid.
+    let raw = req.body;
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { skipWords?: unknown }).skipWords)) {
+      const words = (raw as { skipWords: unknown[] }).skipWords;
+      if (words.every((w) => typeof w === 'string')) {
+        try {
+          raw = { ...raw, skipWords: normalizeSkipWords(words as string[]) };
+        } catch (e) {
+          if (e instanceof SkipWordsError) throw new ApiError(400, e.code, e.message);
+          throw e;
+        }
+      }
+    }
+    const b = patchSchema.parse(raw);
     const m0 = getRow(id);
     const changes: Partial<typeof mappings.$inferInsert> = {};
     let skipWordsChanged = false;
@@ -442,14 +457,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       throw new ApiError(400, 'skip_not_for_plans', 'A Plans playlist follows exactly the plans you chose; there is nothing to skip');
     }
     if (b.skipWords !== undefined) {
-      let words: string[];
-      try {
-        words = normalizeSkipWords(b.skipWords);
-      } catch (e) {
-        if (e instanceof SkipWordsError) throw new ApiError(400, e.code, e.message);
-        throw e;
-      }
-      const json = words.length ? JSON.stringify(words) : null;
+      const json = b.skipWords.length ? JSON.stringify(b.skipWords) : null; // already normalized above
       if (json !== m0.skipWordsJson) {
         changes.skipWordsJson = json;
         skipWordsChanged = true;

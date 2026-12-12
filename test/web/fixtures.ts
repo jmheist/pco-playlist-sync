@@ -16,6 +16,7 @@ export function mapping(extra: Partial<Mapping> = {}): Mapping {
     planTitle: null,
     planIds: [],
     plans: [],
+    missingPlanIds: [],
     missingPlanCount: 0,
     skipWords: [],
     skippedPlanIds: [],
