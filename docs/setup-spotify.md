@@ -10,15 +10,15 @@ PCO Playlist Sync writes to Spotify through a small developer app that you creat
 
 ## 1. Create the Spotify app
 
-1. Go to the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and sign in.
-2. Choose **Create app**.
-3. Give it a name and a short description. Any name works, for example "Church Playlists".
-4. In **Redirect URIs**, add the address below that fits how you reach the app. You can add both.
+1. Go to the [Spotify developer dashboard](https://developer.spotify.com/dashboard), signed in with the account that will own the playlists, and choose **Create app**.
+2. **App name** and **App description**: anything you like, for example "Church Playlists" and "Builds playlists from Planning Center". Both are required.
+3. **Website**: optional. Leave it blank.
+4. **Redirect URI**: paste the address that fits how you reach the app, exactly, with no slash at the end, and choose **Add**. It then appears in the list above the field. You can add both.
    - Plain HTTP (most home and church LAN installs): `http://127.0.0.1:8888/callback`
    - HTTPS (your own reverse proxy, or the built-in self-signed certificate): `https://<PUBLIC_URL host>/callback`, for example `https://playlists.example.org/callback`. It must match `PUBLIC_URL` in your `.env`, plus `/callback`.
-5. The **Website** field is optional; leave it blank. If the form asks **Which API/SDKs are you planning to use?**, choose **Web API** (newer versions of the form don't ask).
-6. Accept Spotify's terms and save.
-7. Open your new app's **Settings** page on the Spotify dashboard and copy the **Client ID**. Choose **View client secret** and copy the **Client secret**.
+5. If the form asks **Which API/SDKs are you planning to use?**, choose **Web API**. Newer versions of the form don't ask; that's fine.
+6. Tick **I understand and agree with Spotify's Developer Terms of Service and Design Guidelines** and choose **Save**.
+7. On the app's page, open **Settings**. Copy the **Client ID**, then choose **View client secret** and copy the **Client secret**.
 
 The setup wizard's Spotify steps show the exact redirect address to use, with a copy button. If the wizard and this page ever disagree, follow the wizard.
 

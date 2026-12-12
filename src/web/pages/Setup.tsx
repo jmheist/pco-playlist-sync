@@ -279,22 +279,35 @@ function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefined; onD
       <p className="note">{PREMIUM_NOTE}</p>
       <ol className="instructions">
         <li>
-          Sign in to the{' '}
+          Open the{' '}
           <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">
             Spotify developer dashboard
-          </a>{' '}
-          with the account that will own the playlists, and create an app that uses the Web API.
+          </a>
+          , signed in with the account that will own the playlists, and choose <strong>Create app</strong>.
+        </li>
+        <li>
+          <strong>App name</strong> and <strong>App description</strong>: anything you like, for example “Church
+          Playlists” and “Builds playlists from Planning Center”. Leave <strong>Website</strong> blank.
         </li>
         <li>
           {redirectUri ? (
             <>
-              Add this redirect URI to the app: <CopyText text={redirectUri} />
+              <strong>Redirect URI</strong>: paste <CopyText text={redirectUri} /> exactly, then choose <strong>Add</strong>.
             </>
           ) : (
-            'Add the redirect URI shown on the next step to the app.'
+            <>
+              <strong>Redirect URI</strong>: paste the address shown on the next step exactly, then choose <strong>Add</strong>.
+            </>
           )}
         </li>
-        <li>Copy the app’s client ID and client secret here.</li>
+        <li>
+          If the form asks which APIs or SDKs you’ll use, choose <strong>Web API</strong>. Tick the box agreeing to
+          Spotify’s terms and choose <strong>Save</strong>.
+        </li>
+        <li>
+          On the app’s page, open <strong>Settings</strong>. Copy the <strong>Client ID</strong>, then choose{' '}
+          <strong>View client secret</strong> and copy the <strong>Client secret</strong>. Paste both below.
+        </li>
       </ol>
       <div className="field">
         <label htmlFor="sp-id">Client ID</label>
