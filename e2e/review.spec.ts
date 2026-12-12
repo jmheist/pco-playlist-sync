@@ -22,6 +22,13 @@ test('review: choosing a candidate updates the Spotify playlist', async ({ app, 
   await expect(ambiguous.getByText(/^Matched to/)).toBeVisible();
   await expect(ambiguous.locator('.candidate')).toHaveCount(0);
 
+  // The chosen song folds down to one line; Change brings the choices back and Cancel folds it again.
+  await ambiguous.getByRole('button', { name: 'Change' }).click();
+  await expect(ambiguous.locator('.candidate').first()).toBeVisible();
+  await ambiguous.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ambiguous.getByText(/^Matched to/)).toBeVisible();
+  await expect(ambiguous.locator('.candidate')).toHaveCount(0);
+
   // The mock playlist now has Choir Beta's version, not Choir Alpha's, and nothing explicit.
   await expect
     .poll(async () => {
