@@ -1,7 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setupServer } from 'msw/node';
 import { createSpotifyMock } from '../../mocks/spotify.js';
-import { createSpotifyClient } from '../../../src/server/spotify/client.js';
+import { createSpotifyClient, PLAYLIST_DESCRIPTION } from '../../../src/server/spotify/client.js';
 import { applyPlaylist, assertNoExplicit, PlaylistMissingError } from '../../../src/server/sync/apply.js';
 import { ExplicitTrackError } from '../../../src/server/matching/resolve.js';
 import type { SpotifyTrack } from '../../../src/shared/types.js';
@@ -63,5 +63,35 @@ describe('applyPlaylist', () => {
   it('throws PlaylistMissingError when the playlist is gone', async () => {
     await expect(applyPlaylist(spotify, 'gone', [t('a')])).rejects.toThrow(PlaylistMissingError);
     expect(writes()).toEqual([]);
+  });
+});
+
+describe('applyPlaylist description backfill', () => {
+  it('sets the description once on a playlist without one, even when the tracks are unchanged', async () => {
+    playlist('p', ['spotify:track:a']);
+    expect((await applyPlaylist(spotify, 'p', [t('a')])).changed).toBe(false);
+    expect(mock.state.playlists.get('p')!.description).toBe(PLAYLIST_DESCRIPTION);
+    const puts = () => mock.state.requests.filter((r) => /^PUT .*\/v1\/playlists\/p$/.test(r));
+    expect(puts()).toHaveLength(1);
+    await applyPlaylist(spotify, 'p', [t('a')]);
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('leaves a description a person wrote alone', async () => {
+    playlist('p', ['spotify:track:a']);
+    mock.state.playlists.get('p')!.description = 'Our Sunday set';
+    await applyPlaylist(spotify, 'p', [t('a')]);
+    expect(mock.state.playlists.get('p')!.description).toBe('Our Sunday set');
+    expect(mock.state.requests.some((r) => /^PUT .*\/v1\/playlists\/p$/.test(r))).toBe(false);
+  });
+
+  it('does not fail the sync when setting the description fails', async () => {
+    playlist('p', ['spotify:track:a']);
+    mock.state.catalog.push(t('b'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failing = { ...spotify, updatePlaylistDetails: async () => { throw new Error('boom'); } };
+    await expect(applyPlaylist(failing, 'p', [t('a'), t('b')])).resolves.toMatchObject({ changed: true });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

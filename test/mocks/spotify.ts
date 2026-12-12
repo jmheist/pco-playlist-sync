@@ -13,6 +13,8 @@ export interface SpotifyMockPlaylist {
   public: boolean;
   trackUris: string[];
   snapshotId: string;
+  /** Absent behaves like Spotify's null description. */
+  description?: string | null;
 }
 
 export interface SpotifyMockState {
@@ -199,11 +201,11 @@ export function createSpotifyMock() {
       http.post(`${SPOTIFY_API_BASE}/v1/me/playlists`, async ({ request }) => {
         const early = guard(request);
         if (early) return early;
-        const body = (await request.json()) as { name?: string; public?: boolean };
+        const body = (await request.json()) as { name?: string; public?: boolean; description?: string };
         if (!body.name) return err(400, 'name required');
         created += 1;
         const id = `pl-${created}`;
-        state.playlists.set(id, { ownerId: state.me.id, name: body.name, public: body.public ?? true, trackUris: [], snapshotId: 'snap-0' });
+        state.playlists.set(id, { ownerId: state.me.id, name: body.name, public: body.public ?? true, trackUris: [], snapshotId: 'snap-0', description: body.description ?? null });
         return HttpResponse.json({ id, name: body.name, public: body.public ?? true, owner: { id: state.me.id }, snapshot_id: 'snap-0' }, { status: 201 });
       }),
       http.get(`${SPOTIFY_API_BASE}/v1/playlists/:id`, ({ request, params }) => {
@@ -211,15 +213,16 @@ export function createSpotifyMock() {
         if (early) return early;
         const p = ownerOf(String(params.id));
         if (!p) return err(404, 'Not found');
-        return HttpResponse.json({ id: params.id, name: p.name, public: p.public, snapshot_id: p.snapshotId, owner: { id: p.ownerId } });
+        return HttpResponse.json({ id: params.id, name: p.name, public: p.public, snapshot_id: p.snapshotId, description: p.description ?? null, owner: { id: p.ownerId } });
       }),
       http.put(`${SPOTIFY_API_BASE}/v1/playlists/:id`, async ({ request, params }) => {
         const early = guard(request);
         if (early) return early;
         const p = ownerOf(String(params.id));
         if (!p) return err(404, 'Not found');
-        const body = (await request.json()) as { name?: string; public?: boolean };
+        const body = (await request.json()) as { name?: string; public?: boolean; description?: string };
         if (body.name !== undefined) p.name = body.name;
+        if (body.description !== undefined) p.description = body.description;
         if (body.public !== undefined) p.public = body.public;
         return new HttpResponse(null, { status: 200 });
       }),

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { setupServer } from 'msw/node';
 import { createSpotifyMock } from '../../mocks/spotify.js';
-import { createSpotifyClient, PREMIUM_REQUIRED, SpotifyApiError } from '../../../src/server/spotify/client.js';
+import { createSpotifyClient, PLAYLIST_DESCRIPTION, PREMIUM_REQUIRED, SpotifyApiError } from '../../../src/server/spotify/client.js';
 import { SpotifyUnavailableError } from '../../../src/server/spotify/auth.js';
 import type { SpotifyTrack } from '../../../src/shared/types.js';
 
@@ -50,6 +50,29 @@ describe('client', () => {
     expect(mock.state.playlists.get(id)).toMatchObject({ name: 'Renamed', public: true });
     await c.updatePlaylistDetails(id, { name: 'Only name' });
     expect(mock.state.playlists.get(id)).toMatchObject({ name: 'Only name', public: true });
+  });
+
+  it('createPlaylist sends the standard description', async () => {
+    const { id } = await mk().createPlaylist('New', false);
+    expect(PLAYLIST_DESCRIPTION).toBe('Updated automatically from Planning Center by PCO Playlist Sync.');
+    expect(mock.state.playlists.get(id)!.description).toBe(PLAYLIST_DESCRIPTION);
+  });
+
+  it('updatePlaylistDetails sends a description', async () => {
+    putPlaylist('p', 'P');
+    await mk().updatePlaylistDetails('p', { description: 'Hello' });
+    expect(mock.state.playlists.get('p')).toMatchObject({ name: 'P', description: 'Hello' });
+  });
+
+  it('getPlaylist asks for the description and maps missing/null/blank/"null" to null', async () => {
+    putPlaylist('p', 'P');
+    for (const d of [undefined, null, '', '   ', 'null']) {
+      mock.state.playlists.get('p')!.description = d;
+      expect((await mk().getPlaylist('p'))!.description).toBeNull();
+    }
+    expect(calls().some((c) => c.includes('fields=id%2Cname%2Csnapshot_id%2Cdescription'))).toBe(true);
+    mock.state.playlists.get('p')!.description = 'Written by a person';
+    expect((await mk().getPlaylist('p'))!.description).toBe('Written by a person');
   });
 
   it('getPlaylist pages all items, skips null/local/episode items, returns snapshot', async () => {
