@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
+import type { NamePlan } from '../../shared/playlistName';
+import type { PlaylistType } from '../../shared/types';
 import { api, friendlyError, type OwnPlaylist, type PlaylistChoice } from '../api';
+import { nameReady, PlaylistNameField } from './PlaylistNameField';
 
 export type PickerValue =
   | { kind: 'existing'; id: string; trackCount: number; confirmed: boolean }
@@ -11,10 +14,10 @@ export type PickerValue =
 /** The name shown (and sent) for a new playlist. */
 const createName = (v: { name: string | null }, suggestedName: string) => (v.name ?? suggestedName).trim();
 
-/** True when the choice can be saved: a new playlist needs a name, one with tracks needs the replace confirmation. */
-export function pickerReady(v: PickerValue, suggestedName: string): boolean {
+/** True when the choice can be saved: a new playlist needs a valid name, one with tracks needs the replace confirmation. */
+export function pickerReady(v: PickerValue, suggestedName: string, type: PlaylistType): boolean {
   if (!v) return false;
-  if (v.kind === 'create') return createName(v, suggestedName) !== '';
+  if (v.kind === 'create') return nameReady(createName(v, suggestedName), type);
   return v.trackCount === 0 || v.confirmed;
 }
 
@@ -37,12 +40,16 @@ interface Props {
   suggestedName: string;
   /** When editing a mapping, its own playlist is not "in use". */
   selfMappingId?: string;
+  /** The kind of playlist, for which name placeholders are allowed. */
+  type: PlaylistType;
+  /** The plan a new playlist's name placeholders would be filled from now. */
+  previewPlan: NamePlan | null;
 }
 
 const tracks = (n: number) => (n === 1 ? '1 track' : `${n} tracks`);
 
 /** Choose one of the connected account's own playlists, or a new one. Playlists used by other mappings are shown but can't be picked. */
-export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId }: Props) {
+export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId, type, previewPlan }: Props) {
   const group = useId();
   const [search, setSearch] = useState('');
   const playlists = useQuery({ queryKey: ['spotify-playlists'], queryFn: api.spotifyPlaylists });
@@ -80,16 +87,14 @@ export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId }
 
       {value?.kind === 'create' && (
         <div className="picker-detail">
-          <div className="field">
-            <label htmlFor={`${group}-name`}>Playlist name</label>
-            <input
-              id={`${group}-name`}
-              type="text"
-              maxLength={100}
-              value={value.name ?? suggestedName}
-              onChange={(e) => onChange({ ...value, name: e.target.value })}
-            />
-          </div>
+          <PlaylistNameField
+            id={`${group}-name`}
+            label="Playlist name"
+            value={value.name ?? suggestedName}
+            onChange={(name) => onChange({ ...value, name })}
+            type={type}
+            previewPlan={previewPlan}
+          />
           <label className="check">
             <input type="checkbox" checked={value.isPublic} onChange={(e) => onChange({ ...value, isPublic: e.target.checked })} />
             Public playlist (anyone with the link can find it on Spotify)

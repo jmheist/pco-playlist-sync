@@ -14,7 +14,7 @@ const mappings = [{ id: 'm1', name: 'Youth – Setlist' }];
 
 function Harness() {
   const [value, setValue] = useState<PickerValue>(null);
-  return <PlaylistPicker value={value} onChange={setValue} suggestedName="Sunday – Setlist" />;
+  return <PlaylistPicker value={value} onChange={setValue} suggestedName="Sunday – Setlist" type="setlist" previewPlan={null} />;
 }
 
 describe('PlaylistPicker', () => {

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { PlaylistType } from '../../shared/types';
 import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan } from '../api';
+import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from './PlaylistPicker';
 
 const TYPES: { value: PlaylistType; label: string; hint: string }[] = [
@@ -45,11 +46,12 @@ export function MappingForm({ onSaved }: Props) {
   const plans = useQuery({
     queryKey: ['plans', serviceTypeId],
     queryFn: () => api.plans(serviceTypeId),
-    enabled: type === 'plan' && serviceTypeId !== '',
+    enabled: type !== 'songbook' && serviceTypeId !== '', // plan: to choose one; setlist: to preview its name
   });
 
   const st = serviceTypes.data?.find((t) => t.id === serviceTypeId);
   const plan = plans.data?.find((p) => p.id === planId);
+  const namePlan = type === 'plan' ? plan : type === 'setlist' ? nextPlanOf(plans.data) : undefined;
   const suggestedName = !st
     ? ''
     : type === 'setlist'
@@ -89,7 +91,7 @@ export function MappingForm({ onSaved }: Props) {
     serviceTypeId !== '' &&
     (type !== 'plan' || planId !== '') &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
-    pickerReady(playlist, suggestedName) &&
+    pickerReady(playlist, suggestedName, type) &&
     !save.isPending;
 
   function submit(e: FormEvent) {
@@ -107,7 +109,7 @@ export function MappingForm({ onSaved }: Props) {
   }
 
   return (
-    <form className="mapping-form" onSubmit={submit} noValidate>
+    <form className="mapping-form" onSubmit={submit} onKeyDown={focusNameProblemOnEnter} noValidate>
       <fieldset className="choice-group">
         <legend>Kind of playlist</legend>
         {TYPES.map((t) => (
@@ -207,7 +209,13 @@ export function MappingForm({ onSaved }: Props) {
         </div>
       )}
 
-      <PlaylistPicker value={playlist} onChange={setPlaylist} suggestedName={suggestedName} />
+      <PlaylistPicker
+        value={playlist}
+        onChange={setPlaylist}
+        suggestedName={suggestedName}
+        type={type}
+        previewPlan={namePlan ? namePlanOf(namePlan) : null}
+      />
 
       {error && (
         <p className="error" role="alert">

@@ -18,6 +18,8 @@ There are three kinds of playlist:
 
 An empty plan never empties a playlist. If next week's plan has no songs yet, the playlist keeps this week's songs until songs are added.
 
+A setlist or plan playlist's name can include `{plan-title}` and `{plan-date}`. For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
+
 ## Our promises
 
 - **Planning Center is read-only.** The app only reads from Planning Center. It never creates, changes or deletes anything there. This is built into the code and checked by tests.

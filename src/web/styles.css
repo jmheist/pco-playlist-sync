@@ -210,6 +210,40 @@ select:focus-visible {
 input[aria-invalid='true'] {
   border-color: var(--error);
 }
+
+/* ---------- playlist name placeholders ---------- */
+
+.name-problem {
+  margin-top: 0.4rem;
+}
+.name-problem button.link {
+  color: inherit;
+  font-weight: 600;
+}
+.name-help p {
+  margin: 0.3rem 0 0;
+}
+.placeholder-chip {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.85em;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  min-height: 0;
+  line-height: 1.4;
+  vertical-align: baseline;
+}
+.placeholder-chip:hover,
+.placeholder-chip:focus-visible {
+  border-color: var(--accent);
+}
+.name-preview strong {
+  color: var(--ink);
+}
 input[type='radio'],
 input[type='checkbox'] {
   accent-color: var(--accent);

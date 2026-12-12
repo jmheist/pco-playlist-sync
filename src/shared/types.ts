@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = [
   'match.chosen',
   'sync.run',
   'playlist.changed',
+  'playlist.renamed',
   'apikey.created',
   'apikey.revoked',
   'backup.restored',

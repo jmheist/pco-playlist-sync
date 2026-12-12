@@ -24,6 +24,8 @@ export type Desired =
       tracks: SpotifyTrack[];
       /** PCO songs the list was built from, matched or not, with what each resolved to. */
       songs: SyncedSong[];
+      /** Setlists and plan playlists: the one plan the tracks come from (fills the name's placeholders). */
+      plan?: PlanRef;
     }
   | {
       keep: AttentionReason;
@@ -160,7 +162,7 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   if (found.length === 0) {
     return waitForTracks(ref(decision.planId), syncedAll(songs, resolved), decision.releasePin);
   }
-  return { decision, planIds: [decision.planId], tracks: found, songs: syncedAll(songs, resolved) };
+  return { decision, planIds: [decision.planId], tracks: found, songs: syncedAll(songs, resolved), plan: ref(decision.planId) };
 }
 
 async function planPlaylist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
@@ -174,7 +176,7 @@ async function planPlaylist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   const { songs, resolved, tracks } = await resolvePlan(ctx, memoResolver(ctx), st, plan.id);
   const found = present(tracks);
   if (found.length === 0) return waitForTracks(ref, syncedAll(songs, resolved), false);
-  return { decision, planIds: [plan.id], tracks: found, songs: syncedAll(songs, resolved) };
+  return { decision, planIds: [plan.id], tracks: found, songs: syncedAll(songs, resolved), plan: ref };
 }
 
 async function songbook(ctx: SyncCtx, m: MappingRow): Promise<Desired> {

@@ -5,6 +5,7 @@ import type { MatchSource } from '../../shared/types';
 import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm, planLabel } from '../components/MappingForm';
+import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
 import { sourceText, stateText, TYPE_LABELS } from '../mappingText';
@@ -108,7 +109,8 @@ function ChoosePlan({ m }: { m: Mapping }) {
 
 function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const id = useId();
-  const [name, setName] = useState(m.name);
+  const typedName = m.nameTemplate ?? m.name;
+  const [name, setName] = useState(typedName);
   const [enabled, setEnabled] = useState(m.enabled);
   const [isPublic, setPublic] = useState(m.public);
   const [weeksBack, setWeeksBack] = useState(String(m.weeksBack));
@@ -118,9 +120,19 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const save = useMappingMutation((body: UpdateMapping) => api.updateMapping(m.id, body));
   const songbook = m.type === 'songbook';
+  // For the name's preview: the plan it follows now (a setlist without one yet: the next plan).
+  const plans = useQuery({
+    queryKey: ['plans', m.serviceTypeId ?? ''],
+    queryFn: () => api.plans(m.serviceTypeId!),
+    enabled: !songbook && m.serviceTypeId !== null,
+  });
+  const followed =
+    plans.data?.find((p) => p.id === (m.type === 'plan' ? m.planId : m.currentPlanId)) ??
+    (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined);
+  const previewPlan = followed ? namePlanOf(followed) : null;
 
   const body: UpdateMapping = {};
-  if (name.trim() !== m.name) body.name = name.trim();
+  if (name.trim() !== typedName) body.name = name.trim();
   if (enabled !== m.enabled) body.enabled = enabled;
   if (isPublic !== m.public) body.public = isPublic;
   if (songbook && weeksValid(weeksBack) && Number(weeksBack) !== m.weeksBack) body.weeksBack = Number(weeksBack);
@@ -130,9 +142,9 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
     body.confirmReplace = playlist.kind === 'existing' && playlist.confirmed;
   }
   const ready =
-    name.trim() !== '' &&
+    nameReady(name, m.type) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
-    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name)) &&
+    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type)) &&
     !save.isPending;
 
   const submit = (e: FormEvent) => {
@@ -156,12 +168,16 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   };
 
   return (
-    <form className="edit-mapping" onSubmit={submit} noValidate>
-      <div className="field">
-        <label htmlFor={`${id}-name`}>Name</label>
-        <input id={`${id}-name`} type="text" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={name.trim() === ''} />
-        <p className="muted field-note">Also renames the playlist on Spotify.</p>
-      </div>
+    <form className="edit-mapping" onSubmit={submit} onKeyDown={focusNameProblemOnEnter} noValidate>
+      <PlaylistNameField
+        id={`${id}-name`}
+        label="Name"
+        value={name}
+        onChange={setName}
+        type={m.type}
+        previewPlan={previewPlan}
+        note="Also renames the playlist on Spotify."
+      />
       <label className="check">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         Keep this playlist in sync
@@ -201,7 +217,14 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
       )}
       {swap ? (
         <>
-          <PlaylistPicker value={playlist} onChange={setPlaylist} suggestedName={name.trim() || m.name} selfMappingId={m.id} />
+          <PlaylistPicker
+            value={playlist}
+            onChange={setPlaylist}
+            suggestedName={name.trim() || m.name}
+            selfMappingId={m.id}
+            type={m.type}
+            previewPlan={previewPlan}
+          />
           <p className="muted small">The current playlist stays on Spotify as it is.</p>
         </>
       ) : (

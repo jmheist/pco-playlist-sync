@@ -96,7 +96,9 @@ export const mappings = sqliteTable(
   {
     id: text('id').primaryKey(),
     type: text('type', { enum: ['setlist', 'songbook', 'plan'] }).notNull(),
-    name: text('name').notNull(),
+    name: text('name').notNull(), // the current Spotify playlist name (rendered from nameTemplate when set)
+    // Name with {plan-title}/{plan-date} placeholders (setlist and plan only); null for a plain name. Migration 0002.
+    nameTemplate: text('name_template'),
     serviceTypeId: text('service_type_id'), // setlist, songbook (and plan, for display)
     planId: text('plan_id'), // plan playlists
     spotifyPlaylistId: text('spotify_playlist_id').notNull(),
