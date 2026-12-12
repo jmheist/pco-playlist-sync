@@ -33,11 +33,13 @@ test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, d
 
   // 5. First setlist playlist.
   await expect(page.getByRole('heading', { name: 'Playlists', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Build your first playlist' })).toBeVisible();
   await page.getByLabel('Service type').selectOption({ label: E2E.serviceTypeName });
   await page.getByText('Create a new playlist').click();
   await expect(page.getByLabel('Playlist name')).toHaveValue(E2E.setlistName);
   await page.getByRole('button', { name: 'Save playlist' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Saved “${E2E.setlistName}”` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add another playlist' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page.getByRole('heading', { name: 'Setup is complete' })).toBeVisible();

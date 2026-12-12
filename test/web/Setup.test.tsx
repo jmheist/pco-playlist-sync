@@ -101,6 +101,8 @@ describe('Setup wizard', () => {
     });
     renderWithProviders(<Setup />, { route: '/setup' });
     expect(await screen.findByRole('heading', { name: 'Playlists' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Build your first playlist' })).toBeInTheDocument();
+    expect(screen.getByText(/Start by building one playlist/)).toBeInTheDocument();
   });
 
   it('paste mode: shows the redirect URI, opens Spotify, then submits the pasted address', async () => {

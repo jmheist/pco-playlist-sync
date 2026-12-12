@@ -430,7 +430,11 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
   return (
     <div>
       <h2>Playlists</h2>
-      <p>Choose what each Spotify playlist follows in Planning Center. Add as many as you like; you can change them later.</p>
+      <p>
+        {count > 0
+          ? 'Add another playlist below, or finish setup. You can add, change or remove playlists any time later on the Playlists page.'
+          : 'Start by building one playlist: pick a Planning Center service type and what the playlist should follow. Once it’s saved you can add more here, or finish setup and add them later on the Playlists page.'}
+      </p>
       {count > 0 && (
         <ul className="mapping-list">
           {mappings.data!.map((m) => (
@@ -449,14 +453,15 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
           {saved}
         </p>
       )}
-      <h3>{count > 0 ? 'Add another playlist' : 'Add a playlist'}</h3>
+      <h3>{count > 0 ? 'Add another playlist' : 'Build your first playlist'}</h3>
       <MappingForm
         onSaved={(r) => {
           const problem = r.sync?.result === 'error' ? ` The first sync failed: ${r.sync.error ?? 'see the logs'}.` : '';
-          setSaved(`Saved “${r.mapping.name}”.${problem}`);
+          setSaved(`Saved “${r.mapping.name}”.${problem} Add another below, or choose Finish setup.`);
         }}
       />
       <div className="finish">
+        {count === 0 && <p className="muted">You can also finish now and build playlists later.</p>}
         {finish.isError && <ErrorText error={finish.error} />}
         <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate()} disabled={finish.isPending}>
           {finish.isPending ? 'Finishing…' : 'Finish setup'}
