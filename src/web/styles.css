@@ -1577,3 +1577,124 @@ button:disabled {
   gap: 0.6rem;
   cursor: pointer;
 }
+
+/* ---------- Settings → Appearance: the theme creator ---------- */
+.theme-editor input[type='file'] {
+  max-width: 100%;
+}
+.color-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+.color-field {
+  width: 11rem;
+}
+.color-pair {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.color-pair input[type='color'],
+.token-row input[type='color'] {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.15rem;
+  flex: none;
+  border: 1px solid var(--btn-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  cursor: pointer;
+}
+.logo-set {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.logo-set img {
+  max-height: 3rem;
+  max-width: 10rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: #fff;
+  padding: 0.25rem;
+}
+.fine-tune {
+  margin: 0 0 1.25rem;
+}
+.fine-tune summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+.token-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1rem;
+}
+.token-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.token-row span {
+  flex: 1;
+}
+.warnbox {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-s);
+  padding: 0.6rem 0.8rem 0.6rem 1.8rem;
+  margin: 0 0 1rem;
+}
+.warnbox ul {
+  margin: 0;
+  padding: 0;
+}
+.warnbox li + li {
+  margin-top: 0.4rem;
+}
+.preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.preview-head h3 {
+  margin: 0;
+}
+.preview-toggle {
+  flex-direction: row;
+  margin: 0;
+}
+.preview-toggle button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--kicker-ink);
+}
+.theme-sample {
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.55 var(--sans);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  padding: 1.25rem;
+  margin: 0.75rem 0 1.25rem;
+}
+.theme-sample[data-mode='dark'] {
+  --ok: #5fbf9f;
+  --ok-soft: #1d3a31;
+}
+.theme-sample h1 {
+  margin: 0 0 0.6rem;
+}
+.theme-sample hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 0 0 1rem;
+}
+.theme-sample .card h3 {
+  margin: 0 0 0.5rem;
+}

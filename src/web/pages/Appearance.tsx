@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { BUILTIN_THEMES } from '../../shared/theme/builtins';
 import { MAX_CUSTOM_THEMES } from '../../shared/theme/schema';
 import { resolveTheme, type ThemeEntry } from '../../shared/theme/model';
 import { api, ApiError, friendlyError } from '../api';
@@ -8,7 +9,7 @@ import { PageHeader } from '../components/PageHeader';
 import type { ColorMode } from '../theme/storage';
 import { downloadText, exportFileName, exportThemeJson, readThemeFile } from '../theme/themeFile';
 import { useTheme } from '../theme/ThemeProvider';
-import { ThemeEditor } from './ThemeEditor';
+import { blankTheme, ThemeEditor } from './ThemeEditor';
 
 const MODES: { value: ColorMode; label: string }[] = [
   { value: 'system', label: 'Match my computer' },
@@ -36,7 +37,7 @@ export function Appearance() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  // null: closed; 'new': creating; otherwise the custom theme being edited. Task 8 fills this in.
+  // null: closed; 'new': creating; otherwise the custom theme being edited.
   const [editor, setEditor] = useState<ThemeEntry | 'new' | null>(null);
 
   const refresh = () => {
@@ -159,8 +160,17 @@ export function Appearance() {
         {full && <p className="note">{LIMIT_TEXT}</p>}
       </section>
 
-      {/* Task 8: the theme creator opens here. */}
-      {editor && <ThemeEditor editing={editor === 'new' ? null : editor} onClose={() => setEditor(null)} />}
+      {editor && (
+        <ThemeEditor
+          key={editor === 'new' ? 'new' : editor.id}
+          initial={editor === 'new' ? blankTheme(BUILTIN_THEMES[0]!.theme) : editor.theme}
+          id={editor === 'new' ? null : editor.id}
+          onDone={(message) => {
+            setEditor(null);
+            if (message) done(message);
+          }}
+        />
+      )}
 
       <section className="panel" aria-labelledby="appearance-mode">
         <h2 id="appearance-mode">Light or dark</h2>
