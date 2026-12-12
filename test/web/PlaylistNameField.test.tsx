@@ -44,7 +44,7 @@ describe('PlaylistNameField', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveClass('error');
     expect(alert).toHaveTextContent(
-      '⚠ Songbook playlists cover many plans, so {plan-title} can’t be used here. Remove it, or choose Setlist or One plan.',
+      '⚠ Songbook playlists cover many plans, so {plan-title} can’t be used here. Remove it, or choose Setlist or Plans.',
     );
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input.getAttribute('aria-describedby')).toContain('n-problem');

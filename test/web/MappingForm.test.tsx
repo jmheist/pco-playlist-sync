@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MappingForm } from '../../src/web/components/MappingForm';
@@ -20,6 +20,17 @@ const plans = [
     firstTimeStart: '2026-12-24T23:00:00.000Z',
     lastTimeEnd: '2026-12-25T00:30:00.000Z',
     songCount: 6,
+  },
+];
+const twoPlans = [
+  ...plans,
+  {
+    id: 'pl2',
+    serviceTypeId: 'st1',
+    title: 'Christmas Day',
+    firstTimeStart: '2026-12-25T15:00:00.000Z',
+    lastTimeEnd: '2026-12-25T16:30:00.000Z',
+    songCount: 4,
   },
 ];
 const created = { mapping: { id: 'm9', name: 'Sunday Worship' }, sync: null };
@@ -113,18 +124,30 @@ describe('MappingForm', () => {
     expect(save).toBeDisabled();
   });
 
-  it('requires a plan for a plan playlist', async () => {
-    const calls = base({ 'POST /api/mappings': reply(201, created) });
+  it('names the kind Plans, with its hint', () => {
+    base();
     renderWithProviders(<MappingForm />);
-    await userEvent.click(screen.getByRole('radio', { name: /One plan/ }));
+    const radio = screen.getByRole('radio', { name: /Plans/ });
+    expect(radio).toBeInTheDocument();
+    expect(screen.getByText('The songs of one or more plans, such as a special service or a retreat weekend.')).toBeInTheDocument();
+    expect(screen.queryByText('One plan')).not.toBeInTheDocument();
+  });
+
+  it('requires a plan, then posts the chosen planIds in the order clicked', async () => {
+    const calls = base({ 'GET /api/pco/service-types/st1/plans': twoPlans, 'POST /api/mappings': reply(201, created) });
+    renderWithProviders(<MappingForm />);
+    await userEvent.click(screen.getByRole('radio', { name: /Plans/ }));
     await chooseServiceType();
     await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
     expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
-    await screen.findByRole('option', { name: /Christmas Eve/ });
-    await userEvent.selectOptions(screen.getByLabelText('Plan'), 'pl1');
+    const group = await screen.findByRole('group', { name: 'Plans' });
+    await userEvent.click(await within(group).findByRole('checkbox', { name: /Christmas Day/ }));
+    await userEvent.click(within(group).getByRole('checkbox', { name: /Christmas Eve/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ type: 'plan', planId: 'pl1' });
+    const body = calls.find((c) => c.method === 'POST')!.body as Record<string, unknown>;
+    expect(body).toMatchObject({ type: 'plan', planIds: ['pl2', 'pl1'] });
+    expect(body).not.toHaveProperty('planId');
   });
 
   it('explains a playlist that is already in use (409)', async () => {

@@ -64,6 +64,16 @@ export interface Mapping {
   serviceTypeName: string | null;
   planId: string | null;
   planTitle: string | null;
+  /** Plans playlists: every chosen plan id (planId is the first). Other kinds: [] or the one plan. */
+  planIds: string[];
+  /** The chosen plans still in Planning Center, in date order. */
+  plans: PlanRefLite[] | null;
+  /** How many chosen plans Planning Center no longer has. */
+  missingPlanCount: number;
+  /** Setlists and songbooks: words that skip a plan for this playlist only. */
+  skipWords: string[];
+  /** Setlists and songbooks: plans skipped one at a time. */
+  skippedPlanIds: string[];
   spotifyPlaylistId: string;
   public: boolean;
   enabled: boolean;
@@ -86,11 +96,19 @@ export interface Mapping {
 /** One song of a mapping's latest list, as the sync resolved it. */
 export type MappingSong = SyncedSong;
 export type { PlanRef };
+/** A plan as a Plans playlist lists its chosen plans. */
+export interface PlanRefLite {
+  id: string;
+  title: string | null;
+  date: string;
+}
 export type PlaylistChoice = { existingId: string } | { create: { name?: string; public?: boolean } };
 export interface CreateMapping {
   type: PlaylistType;
   serviceTypeId: string;
   planId?: string;
+  /** Plans playlists: 1 to 20 plans. */
+  planIds?: string[];
   playlist: PlaylistChoice;
   weeksBack?: number;
   weeksAhead?: number;
@@ -102,6 +120,10 @@ export interface UpdateMapping {
   serviceTypeId?: string;
   /** Plan playlists: follow another plan. */
   planId?: string;
+  /** Plans playlists: the whole new set of plans (1 to 20). */
+  planIds?: string[];
+  /** Setlists and songbooks: skip plans whose title contains any of these. */
+  skipWords?: string[];
   enabled?: boolean;
   public?: boolean;
   weeksBack?: number;
@@ -323,6 +345,8 @@ export const api = {
   recreatePlaylist: (id: string) => request<MappingWithSync>('POST', `/api/mappings/${enc(id)}/recreate-playlist`),
   pinPlan: (id: string, planId: string | null) => request<MappingWithSync>('POST', `/api/mappings/${enc(id)}/pin`, { planId }),
   choosePlan: (id: string, planId: string) => request<MappingWithSync>('POST', `/api/mappings/${enc(id)}/choose-plan`, { planId }),
+  skipPlan: (id: string, planId: string) => request<MappingWithSync>('POST', `/api/mappings/${enc(id)}/skip`, { planId }),
+  unskipPlan: (id: string, planId: string) => request<MappingWithSync>('DELETE', `/api/mappings/${enc(id)}/skip/${enc(planId)}`),
   mappingSongs: (id: string) => get<{ songs: MappingSong[] }>(`/api/mappings/${enc(id)}/songs`),
 
   // ---- review ----
