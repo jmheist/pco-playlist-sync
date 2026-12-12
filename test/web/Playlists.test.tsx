@@ -292,4 +292,26 @@ describe('Playlists', () => {
     await userEvent.click(within(c).getByRole('button', { name: 'Yes, delete' }));
     await waitFor(() => expect(calls.some((x) => x.method === 'DELETE' && x.path === '/api/mappings/m1')).toBe(true));
   });
+
+  it('shows the playlist skip-words field on a setlist edit form and sends skipWords', async () => {
+    const calls = base({ 'PATCH /api/mappings/m1': result() });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
+    expect(
+      within(c).getByText("Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."),
+    ).toBeInTheDocument();
+    const input = within(c).getByLabelText('Skip plans whose title contains');
+    await userEvent.type(input, 'Funeral,');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ skipWords: ['Funeral'] }));
+  });
+
+  it('has no skip-words field for a Plans playlist', async () => {
+    base({ 'GET /api/mappings': [mapping({ type: 'plan', planIds: ['p8'], plans: [] })] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
+    expect(within(c).queryByLabelText('Skip plans whose title contains')).not.toBeInTheDocument();
+  });
 });

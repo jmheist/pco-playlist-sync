@@ -217,6 +217,8 @@ export interface Settings {
   logRetentionDays: number;
   orgTimeZone: string;
   updateChannel: 'stable' | 'beta';
+  /** Skip plans whose title contains any of these, in every setlist and songbook. */
+  skipWords: string[];
   setupComplete: boolean;
 }
 export interface ApiKey {

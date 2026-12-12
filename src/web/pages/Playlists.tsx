@@ -6,6 +6,8 @@ import { api, ApiError, friendlyError, type Mapping, type MappingSong, type Upda
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
 import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
+import { PlanList } from '../components/PlanList';
+import { SkipWordsField } from '../components/SkipWordsField';
 import { MAX_PLAYLIST_NAME } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
@@ -127,6 +129,8 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   // Plans still in Planning Center; ones it no longer has are dropped when the set is saved.
   const foundIds = m.plans ? m.plans.map((p) => p.id) : m.planIds;
   const [planIds, setPlanIds] = useState<string[]>(foundIds);
+  const [skipWords, setSkipWords] = useState<string[]>(m.skipWords);
+  const hasSkipWords = m.type !== 'plan';
   const stChanged = serviceTypeId !== (m.serviceTypeId ?? '');
   const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const planChanged = isPlan && !sameSet(planIds, foundIds);
@@ -149,6 +153,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   if (name.trim() !== typedName) body.name = name.trim();
   if (stChanged) body.serviceTypeId = serviceTypeId;
   if (isPlan && (planChanged || stChanged) && planIds.length > 0) body.planIds = planIds;
+  if (hasSkipWords && skipWords.join('\n') !== m.skipWords.join('\n')) body.skipWords = skipWords;
   if (enabled !== m.enabled) body.enabled = enabled;
   if (isPublic !== m.public) body.public = isPublic;
   if (songbook && weeksValid(weeksBack) && Number(weeksBack) !== m.weeksBack) body.weeksBack = Number(weeksBack);
@@ -267,6 +272,15 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           </div>
           <p className="muted field-note">Songs from services in this window, 0 to 52 weeks each way.</p>
         </div>
+      )}
+      {hasSkipWords && (
+        <SkipWordsField
+          id={`${id}-skip`}
+          label="Skip plans whose title contains"
+          help="Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."
+          value={skipWords}
+          onChange={setSkipWords}
+        />
       )}
       {swap ? (
         <>
@@ -394,6 +408,11 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
   const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
   const del = useMappingMutation(() => api.deleteMapping(m.id));
   const state = stateText(m);
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: m.type !== 'plan' });
+  const editPlaylist = () => {
+    setView('edit');
+    requestAnimationFrame(() => document.getElementById(`mapping-${m.id}`)?.querySelector('.edit-mapping')?.scrollIntoView?.({ block: 'nearest' }));
+  };
   const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
   return (
     <article className="card" id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
@@ -431,6 +450,7 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
       {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
+      {m.type !== 'plan' && m.state !== 'frozen' && <PlanList m={m} globalWords={settings.data?.skipWords ?? []} onEdit={editPlaylist} />}
       {del.isError && (
         <p className="error" role="alert">
           {friendlyError(del.error)}

@@ -4,11 +4,12 @@ import { api, ApiError, friendlyError, type Backup, type Settings as SettingsDat
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
+import { SkipWordsField } from '../components/SkipWordsField';
 import { PasswordFields, passwordProblem } from '../components/PasswordFields';
 import { formatDate, formatDateTime, httpUrl } from '../format';
 
 type Editable = 'syncIntervalMinutes' | 'matchThreshold' | 'closeCallMargin' | 'logRetentionDays' | 'updateChannel';
-type Form = Record<Editable, string>;
+type Form = Record<Editable, string> & { skipWords: string[] };
 
 const NUMBER_FIELDS: { key: Exclude<Editable, 'updateChannel'>; label: string; hint: string; min: number; max: number; step: number }[] = [
   { key: 'syncIntervalMinutes', label: 'Sync every (minutes)', hint: '15 to 1440. The default is 60.', min: 15, max: 1440, step: 1 },
@@ -37,6 +38,7 @@ const toForm = (s: SettingsData): Form => ({
   closeCallMargin: String(s.closeCallMargin),
   logRetentionDays: String(s.logRetentionDays),
   updateChannel: s.updateChannel,
+  skipWords: s.skipWords ?? [],
 });
 
 /** Field errors from a zod 400 ({ issues: [{ path, message }] }); '' holds errors not tied to one field. */
@@ -85,6 +87,10 @@ function GeneralSettings() {
     setSaved(false);
     setForm({ ...values, [k]: v });
   };
+  const setWords = (words: string[]) => {
+    setSaved(false);
+    setForm({ ...values, skipWords: words });
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -97,6 +103,7 @@ function GeneralSettings() {
       else patch[f.key] = n;
     }
     if (values.updateChannel !== current.updateChannel) patch.updateChannel = values.updateChannel as SettingsData['updateChannel'];
+    if (values.skipWords.join('\n') !== current.skipWords.join('\n')) patch.skipWords = values.skipWords;
     setErrors(local);
     if (Object.keys(local).length) return;
     if (Object.keys(patch).length === 0) {
@@ -141,6 +148,14 @@ function GeneralSettings() {
         </select>
         {errors.updateChannel && <p className="field-error">{errors.updateChannel}</p>}
       </div>
+      <SkipWordsField
+        id="skip-words"
+        label="Skip plans in every playlist whose title contains"
+        help="Applies to every setlist and songbook. To skip words in just one playlist, add them on that playlist's Edit form."
+        value={values.skipWords}
+        onChange={setWords}
+      />
+      {errors.skipWords && <p className="field-error">{errors.skipWords}</p>}
       <p className="muted small">Planning Center time zone: {settings.data.orgTimeZone} (taken from Planning Center).</p>
       {errors[''] && (
         <p className="error" role="alert">

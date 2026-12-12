@@ -13,6 +13,7 @@ const settings = {
   logRetentionDays: 365,
   orgTimeZone: 'America/Chicago',
   updateChannel: 'stable',
+  skipWords: ['Wedding'],
   setupComplete: true,
 };
 const backups = [
@@ -33,6 +34,30 @@ function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof adm
 
 beforeEach(() => {
   restartPolling.intervalMs = 5;
+});
+
+describe('Settings: skip words', () => {
+  it('shows the field with its help, and saving sends skipWords', async () => {
+    const calls = base({ 'PATCH /api/settings': { ...settings, skipWords: ['Wedding', 'Funeral'] } });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const input = await screen.findByLabelText('Skip plans in every playlist whose title contains');
+    expect(input).toHaveAttribute('id', 'skip-words');
+    expect(
+      screen.getByText("Applies to every setlist and songbook. To skip words in just one playlist, add them on that playlist's Edit form."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Wedding' })).toBeInTheDocument();
+    await userEvent.type(input, 'Funeral{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ skipWords: ['Wedding', 'Funeral'] }));
+  });
+
+  it('removes a chip with its button', async () => {
+    const calls = base({ 'PATCH /api/settings': { ...settings, skipWords: [] } });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Wedding' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ skipWords: [] }));
+  });
 });
 
 describe('Settings: change password', () => {
