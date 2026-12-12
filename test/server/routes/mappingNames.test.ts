@@ -148,3 +148,72 @@ describe('playlist names with placeholders', () => {
     expect(renames(mapping.spotifyPlaylistId)).toHaveLength(0);
   });
 });
+
+describe('changing what a playlist follows', () => {
+  const ST2 = '200';
+  function addPlanTo(st: string, id: string, start: Date, songIds: string[], title: string | null) {
+    const before = pco.state.plans[ST];
+    addPlan(id, start, songIds, title);
+    if (st !== ST) {
+      const p = pco.state.plans[ST]!.pop()!;
+      (pco.state.plans[st] ??= []).push(p);
+      if (before === undefined && pco.state.plans[ST]!.length === 0) delete pco.state.plans[ST];
+    }
+  }
+  beforeEach(() => {
+    pco.state.serviceTypes.push({ type: 'ServiceType', id: ST2, attributes: { name: 'Youth' } });
+  });
+
+  it('a setlist moves to another service type: same Spotify playlist, pin cleared, re-synced, name refilled', async () => {
+    addPlanTo(ST, 'p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    addPlanTo(ST, 'p1b', new Date('2026-12-20T15:00:00Z'), ['1'], 'Later');
+    addPlanTo(ST2, 'y1', new Date('2026-12-11T01:00:00Z'), ['5'], 'Youth Night');
+    const { mapping } = (await create('setlist', '{plan-title} – Setlist')).json<{ mapping: { id: string; spotifyPlaylistId: string } }>();
+    expect((await post(`/api/mappings/${mapping.id}/pin`, { planId: 'p1b' })).statusCode).toBe(200);
+
+    const res = await patch(`/api/mappings/${mapping.id}`, { serviceTypeId: ST2 });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().sync).toMatchObject({ result: 'updated' });
+    expect(row(mapping.id)).toMatchObject({
+      serviceTypeId: ST2,
+      pinnedPlanId: null,
+      currentPlanId: 'y1',
+      spotifyPlaylistId: mapping.spotifyPlaylistId,
+      name: 'Youth Night – Setlist',
+      state: 'ok',
+    });
+    expect(sp.state.playlists.get(mapping.spotifyPlaylistId)).toMatchObject({ name: 'Youth Night – Setlist', trackUris: ['spotify:track:t5'] });
+    const audit = queryAudit(db, { targetId: mapping.id, limit: 100 }).items.find((e) => e.action === 'mapping.updated' && (e.after as { serviceTypeId?: string }).serviceTypeId);
+    expect(audit).toMatchObject({ before: { serviceTypeId: ST, pinnedPlanId: 'p1b' }, after: { serviceTypeId: ST2, pinnedPlanId: null } });
+  });
+
+  it('a plan playlist can follow another plan; a new service type needs a plan from it', async () => {
+    addPlanTo(ST, 'p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    addPlanTo(ST, 'p2', new Date('2026-12-24T23:00:00Z'), ['2'], 'Christmas Eve');
+    addPlanTo(ST2, 'y1', new Date('2026-12-11T01:00:00Z'), ['5'], 'Youth Night');
+    const { mapping } = (await create('plan', 'Special', { planId: 'p1' })).json<{ mapping: { id: string; spotifyPlaylistId: string } }>();
+
+    const next = await patch(`/api/mappings/${mapping.id}`, { planId: 'p2' });
+    expect(next.statusCode, next.body).toBe(200);
+    expect(row(mapping.id)).toMatchObject({ planId: 'p2', currentPlanId: 'p2', name: 'Special' });
+    expect(sp.state.playlists.get(mapping.spotifyPlaylistId)!.trackUris).toEqual(['spotify:track:t2']);
+
+    const noPlan = await patch(`/api/mappings/${mapping.id}`, { serviceTypeId: ST2 });
+    expect(noPlan.statusCode).toBe(400);
+    expect(noPlan.json()).toMatchObject({ code: 'plan_required' });
+    const both = await patch(`/api/mappings/${mapping.id}`, { serviceTypeId: ST2, planId: 'y1' });
+    expect(both.statusCode, both.body).toBe(200);
+    expect(row(mapping.id)).toMatchObject({ serviceTypeId: ST2, planId: 'y1' });
+  });
+
+  it('refuses a plan on a setlist, an unknown service type or plan, and changes nothing', async () => {
+    addPlanTo(ST, 'p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    const { mapping } = (await create('setlist', 'Events – Setlist')).json<{ mapping: { id: string } }>();
+    const before = row(mapping.id);
+    expect((await patch(`/api/mappings/${mapping.id}`, { planId: 'p1' })).json()).toMatchObject({ code: 'plan_only_for_plan' });
+    expect((await patch(`/api/mappings/${mapping.id}`, { serviceTypeId: '999' })).json()).toMatchObject({ code: 'unknown_service_type' });
+    const plan = (await create('plan', 'One', { planId: 'p1' })).json<{ mapping: { id: string } }>().mapping;
+    expect((await patch(`/api/mappings/${plan.id}`, { planId: '424242' })).json()).toMatchObject({ code: 'unknown_plan' });
+    expect(row(mapping.id)).toEqual(before);
+  });
+});

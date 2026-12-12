@@ -4,7 +4,8 @@ import { Link, useLocation } from 'react-router';
 import type { MatchSource } from '../../shared/types';
 import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
 import { ConfirmAction } from '../components/ConfirmAction';
-import { MappingForm, planLabel } from '../components/MappingForm';
+import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
+import { MAX_PLAYLIST_NAME } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
@@ -24,7 +25,7 @@ function useUpcoming(m: Mapping, enabled: boolean) {
   return { ...plans, upcoming: plans.data ? upcomingPlans(plans.data) : [] };
 }
 
-function useMappingMutation<T>(fn: (v: T) => Promise<unknown>) {
+export function useMappingMutation<T>(fn: (v: T) => Promise<unknown>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
@@ -107,7 +108,7 @@ function ChoosePlan({ m }: { m: Mapping }) {
   );
 }
 
-function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
+export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const id = useId();
   const typedName = m.nameTemplate ?? m.name;
   const [name, setName] = useState(typedName);
@@ -120,19 +121,27 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const save = useMappingMutation((body: UpdateMapping) => api.updateMapping(m.id, body));
   const songbook = m.type === 'songbook';
-  // For the name's preview: the plan it follows now (a setlist without one yet: the next plan).
+  const isPlan = m.type === 'plan';
+  const [serviceTypeId, setServiceTypeId] = useState(m.serviceTypeId ?? '');
+  const [planId, setPlanId] = useState(m.planId ?? '');
+  const stChanged = serviceTypeId !== (m.serviceTypeId ?? '');
+  const planChanged = isPlan && planId !== (m.planId ?? '');
+  const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
+  // Plans of the chosen service type: to pick a plan playlist's plan, and for the name's preview.
   const plans = useQuery({
-    queryKey: ['plans', m.serviceTypeId ?? ''],
-    queryFn: () => api.plans(m.serviceTypeId!),
-    enabled: !songbook && m.serviceTypeId !== null,
+    queryKey: ['plans', serviceTypeId],
+    queryFn: () => api.plans(serviceTypeId),
+    enabled: !songbook && serviceTypeId !== '',
   });
   const followed =
-    plans.data?.find((p) => p.id === (m.type === 'plan' ? m.planId : m.currentPlanId)) ??
+    plans.data?.find((p) => p.id === (isPlan ? planId : stChanged ? '' : m.currentPlanId)) ??
     (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined);
   const previewPlan = followed ? namePlanOf(followed) : null;
 
   const body: UpdateMapping = {};
   if (name.trim() !== typedName) body.name = name.trim();
+  if (stChanged) body.serviceTypeId = serviceTypeId;
+  if (planChanged && planId !== '') body.planId = planId;
   if (enabled !== m.enabled) body.enabled = enabled;
   if (isPublic !== m.public) body.public = isPublic;
   if (songbook && weeksValid(weeksBack) && Number(weeksBack) !== m.weeksBack) body.weeksBack = Number(weeksBack);
@@ -143,6 +152,8 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   }
   const ready =
     nameReady(name, m.type) &&
+    serviceTypeId !== '' &&
+    (!isPlan || planId !== '') &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
     (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type)) &&
     !save.isPending;
@@ -178,6 +189,48 @@ function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
         previewPlan={previewPlan}
         note="Also renames the playlist on Spotify."
       />
+      <div className="field">
+        <label htmlFor={`${id}-st`}>Service type in Planning Center</label>
+        <select
+          id={`${id}-st`}
+          value={serviceTypeId}
+          onChange={(e) => {
+            setServiceTypeId(e.target.value);
+            setPlanId(e.target.value === m.serviceTypeId ? (m.planId ?? '') : '');
+          }}
+          disabled={!serviceTypes.isSuccess}
+        >
+          {!serviceTypes.isSuccess && <option value={serviceTypeId}>{m.serviceTypeName ?? 'Loading…'}</option>}
+          {serviceTypes.data?.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {isPlan && (
+        <div className="field">
+          <label htmlFor={`${id}-plan`}>Plan</label>
+          <select id={`${id}-plan`} value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={!plans.isSuccess}>
+            <option value="">{plans.isPending ? 'Loading plans…' : 'Choose a plan'}</option>
+            {/* The current plan may be over, so outside the list of upcoming plans. */}
+            {!stChanged && m.planId && !plans.data?.some((p) => p.id === m.planId) && (
+              <option value={m.planId}>{m.planTitle ?? 'Current plan'}</option>
+            )}
+            {plans.data?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {planLabel(p)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {(stChanged || planChanged) && (
+        <p className="note">
+          The playlist will follow {isPlan ? 'the new plan' : 'the new service type'} from the next sync, which runs when you save.
+          {m.type === 'setlist' ? ' Its pin and same-day plan choices are cleared.' : ''} The Spotify playlist stays the same.
+        </p>
+      )}
       <label className="check">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         Keep this playlist in sync
@@ -306,7 +359,20 @@ function SongList({ m }: { m: Mapping }) {
   );
 }
 
-function MappingPanel({ m }: { m: Mapping }) {
+/** The add form's starting values for a copy of a playlist: same settings, a new Spotify playlist. */
+export function duplicateOf(m: Mapping): MappingFormInitial {
+  return {
+    type: m.type,
+    serviceTypeId: m.serviceTypeId ?? '',
+    planId: m.planId,
+    weeksBack: m.weeksBack,
+    weeksAhead: m.weeksAhead,
+    name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),
+    isPublic: m.public,
+  };
+}
+
+function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping) => void }) {
   const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
   const del = useMappingMutation(() => api.deleteMapping(m.id));
   const state = stateText(m);
@@ -358,6 +424,9 @@ function MappingPanel({ m }: { m: Mapping }) {
         <button type="button" className="secondary" aria-expanded={view === 'songs'} aria-label={`Songs on ${m.name}`} onClick={() => toggle('songs')}>
           Songs
         </button>
+        <button type="button" className="secondary" aria-label={`Duplicate ${m.name}`} onClick={() => onDuplicate(m)}>
+          Duplicate
+        </button>
         <ConfirmAction
           label="Delete"
           ariaLabel={`Delete ${m.name}`}
@@ -377,7 +446,18 @@ function MappingPanel({ m }: { m: Mapping }) {
 export function Playlists() {
   const mappings = useQuery({ queryKey: ['mappings'], queryFn: api.mappings });
   const [adding, setAdding] = useState(false);
+  const [copyOf, setCopyOf] = useState<Mapping | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const duplicate = (m: Mapping) => {
+    setCopyOf(m);
+    setAdding(true);
+    setMessage(null);
+    requestAnimationFrame(() => document.getElementById('add-h')?.scrollIntoView?.({ block: 'start' }));
+  };
+  const close = () => {
+    setAdding(false);
+    setCopyOf(null);
+  };
   const { hash } = useLocation();
   const loaded = mappings.isSuccess;
 
@@ -390,7 +470,7 @@ export function Playlists() {
     <>
       <div className="page-head">
         <h1>Playlists</h1>
-        <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
           {adding ? 'Close' : 'Add a playlist'}
         </button>
       </div>
@@ -405,10 +485,19 @@ export function Playlists() {
       )}
       {adding && (
         <section className="panel" aria-labelledby="add-h">
-          <h2 id="add-h">Add a playlist</h2>
+          <h2 id="add-h" tabIndex={-1}>
+            {copyOf ? `Duplicate “${copyOf.name}”` : 'Add a playlist'}
+          </h2>
+          {copyOf && (
+            <p className="muted">
+              Same settings, saved as a new Spotify playlist. Change anything you like first; “{copyOf.name}” isn’t touched.
+            </p>
+          )}
           <MappingForm
+            key={copyOf?.id ?? 'new'}
+            initial={copyOf ? duplicateOf(copyOf) : undefined}
             onSaved={(r) => {
-              setAdding(false);
+              close();
               setMessage(`${r.mapping.name} was added.`);
             }}
           />
@@ -424,7 +513,7 @@ export function Playlists() {
       {mappings.isSuccess && (
         <div className="cards cards-wide">
           {mappings.data.map((m) => (
-            <MappingPanel key={m.id} m={m} />
+            <MappingPanel key={m.id} m={m} onDuplicate={duplicate} />
           ))}
         </div>
       )}

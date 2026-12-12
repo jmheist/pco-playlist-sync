@@ -26,20 +26,34 @@ export function planLabel(p: Plan): string {
 
 const weeksValid = (s: string) => /^\d{1,2}$/.test(s) && Number(s) <= 52;
 
+/** Starting values, for duplicating a playlist. The copy always gets a new Spotify playlist. */
+export interface MappingFormInitial {
+  type: PlaylistType;
+  serviceTypeId: string;
+  planId: string | null;
+  weeksBack: number;
+  weeksAhead: number;
+  name: string;
+  isPublic: boolean;
+}
+
 interface Props {
   onSaved?: (result: MappingWithSync) => void;
+  initial?: MappingFormInitial;
 }
 
 /** Adds a mapping: what to follow in Planning Center and which Spotify playlist to keep in step with it. */
-export function MappingForm({ onSaved }: Props) {
+export function MappingForm({ onSaved, initial }: Props) {
   const id = useId();
   const qc = useQueryClient();
-  const [type, setType] = useState<PlaylistType>('setlist');
-  const [serviceTypeId, setServiceTypeId] = useState('');
-  const [planId, setPlanId] = useState('');
-  const [weeksBack, setWeeksBack] = useState(String(DEFAULT_WEEKS_BACK));
-  const [weeksAhead, setWeeksAhead] = useState(String(DEFAULT_WEEKS_AHEAD));
-  const [playlist, setPlaylist] = useState<PickerValue>(null);
+  const [type, setType] = useState<PlaylistType>(initial?.type ?? 'setlist');
+  const [serviceTypeId, setServiceTypeId] = useState(initial?.serviceTypeId ?? '');
+  const [planId, setPlanId] = useState(initial?.planId ?? '');
+  const [weeksBack, setWeeksBack] = useState(String(initial?.weeksBack ?? DEFAULT_WEEKS_BACK));
+  const [weeksAhead, setWeeksAhead] = useState(String(initial?.weeksAhead ?? DEFAULT_WEEKS_AHEAD));
+  const [playlist, setPlaylist] = useState<PickerValue>(
+    initial ? { kind: 'create', name: initial.name, isPublic: initial.isPublic } : null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
@@ -162,6 +176,9 @@ export function MappingForm({ onSaved }: Props) {
           <label htmlFor={`${id}-plan`}>Plan</label>
           <select id={`${id}-plan`} value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={!plans.isSuccess}>
             <option value="">{plans.isPending ? 'Loading plans…' : 'Choose a plan'}</option>
+            {/* Duplicating a plan playlist whose plan is over: keep offering that plan. */}
+            {initial?.planId && planId === initial.planId && serviceTypeId === initial.serviceTypeId && plans.isSuccess &&
+              !plans.data.some((p) => p.id === initial.planId) && <option value={initial.planId}>The original’s plan</option>}
             {plans.data?.map((p) => (
               <option key={p.id} value={p.id}>
                 {planLabel(p)}
