@@ -1,0 +1,8 @@
+{
+  "100": [
+    { "type": "Plan", "id": "5001", "attributes": { "title": "Advent 1", "dates": "December 7, 2025", "sort_date": "2025-12-07T15:00:00Z", "last_time_at": "2025-12-07T17:00:00Z", "items_count": 5, "plan_times_count": 2 } },
+    { "type": "Plan", "id": "5002", "attributes": { "title": "Advent 2", "dates": "December 14, 2025", "sort_date": "2025-12-14T15:00:00Z", "last_time_at": "2025-12-14T17:00:00Z", "items_count": 5, "plan_times_count": 2 } },
+    { "type": "Plan", "id": "5003", "attributes": { "title": null, "dates": "December 21, 2025", "sort_date": "2025-12-21T15:00:00Z", "last_time_at": "2025-12-21T17:00:00Z", "items_count": 0, "plan_times_count": 1 } }
+  ],
+  "101": []
+}

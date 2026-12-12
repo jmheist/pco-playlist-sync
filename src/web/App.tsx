@@ -1,0 +1,136 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { api, ApiError, friendlyError, setUnauthorizedHandler } from './api';
+import { Nav } from './components/Nav';
+import { AcceptInvite } from './pages/AcceptInvite';
+import { Dashboard } from './pages/Dashboard';
+import { Login } from './pages/Login';
+import { Logs } from './pages/Logs';
+import { Playlists } from './pages/Playlists';
+import { Review } from './pages/Review';
+import { Settings } from './pages/Settings';
+import { Setup } from './pages/Setup';
+import { Users } from './pages/Users';
+
+const isPublicPath = (p: string) => p === '/login' || p.startsWith('/invite/');
+
+/** Any 401 from the API (an ended session) sends the visitor to /login, then back. */
+function UnauthorizedRedirect() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  const here = useRef(location);
+  here.current = location;
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      const { pathname, search } = here.current;
+      if (isPublicPath(pathname)) return;
+      qc.removeQueries({ queryKey: ['me'] });
+      navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigate, qc]);
+  return null;
+}
+
+/** Signed-in pages: the owner must exist, setup must be finished, and the visitor signed in. */
+function RequireAuth({ children }: { children: ReactNode }) {
+  const status = useQuery({ queryKey: ['setup-status'], queryFn: api.setupStatus });
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: status.data?.needsOwner === false });
+  if (status.isError) return <FullPageError error={status.error} />;
+  if (!status.data) return <Loading />;
+  if (status.data.needsOwner) return <Navigate to="/setup" replace />;
+  if (me.isError) return me.error instanceof ApiError && me.error.status === 401 ? <Loading /> : <FullPageError error={me.error} />;
+  if (!me.data) return <Loading />;
+  if (!status.data.setupComplete) return <Navigate to="/setup" replace />;
+  return children;
+}
+
+function Loading() {
+  return <p className="page-loading muted">Loading…</p>;
+}
+
+function FullPageError({ error }: { error: unknown }) {
+  return (
+    <div className="auth">
+      <p className="error" role="alert">
+        {friendlyError(error)}
+      </p>
+    </div>
+  );
+}
+
+function Shell() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const logout = useMutation({
+    mutationFn: api.logout,
+    onSettled: () => {
+      qc.clear();
+      navigate('/login', { replace: true });
+    },
+  });
+  return (
+    <div className="shell">
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <Link to="/" className="brand">
+          PCO Playlist Sync
+        </Link>
+        <Nav />
+        <div className="account">
+          <span className="muted small">{me.data?.email}</span>
+          <button type="button" className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main id="main" className="page" tabIndex={-1}>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <>
+      <h1>Page not found</h1>
+      <p>
+        There’s nothing at this address. <Link to="/">Go to the dashboard</Link>
+      </p>
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <>
+      <UnauthorizedRedirect />
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/invite/:token" element={<AcceptInvite />} />
+        <Route path="/setup" element={<Setup />} />
+        <Route
+          element={
+            <RequireAuth>
+              <Shell />
+            </RequireAuth>
+          }
+        >
+          <Route index element={<Dashboard />} />
+          <Route path="review" element={<Review />} />
+          <Route path="playlists" element={<Playlists />} />
+          <Route path="logs" element={<Logs />} />
+          <Route path="users" element={<Users />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </>
+  );
+}

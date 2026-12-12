@@ -1,0 +1,194 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from '../../src/web/browser';
+import { Setup } from '../../src/web/pages/Setup';
+import { mockApi, renderWithProviders, reply } from './helpers';
+
+const me = { id: 'u1', email: 'lead@example.org', role: 'owner' };
+const status = (s: Partial<Record<'needsOwner' | 'pcoConnected' | 'spotifyConnected' | 'setupComplete', boolean>>) => ({
+  needsOwner: false,
+  pcoConnected: false,
+  spotifyConnected: false,
+  setupComplete: false,
+  ...s,
+});
+const connections = (appConfigured: boolean, connected = false, redirectUri = 'http://127.0.0.1:8888/callback') => ({
+  pco: { connected: true, orgName: 'Grace Church', needsReconnect: false },
+  spotify: {
+    appConfigured,
+    connected,
+    displayName: null,
+    needsReconnect: false,
+    premiumRequired: true,
+    redirectUri,
+    mode: redirectUri.startsWith('https://') ? 'direct' : 'paste',
+  },
+});
+
+beforeEach(() => {
+  vi.spyOn(browser, 'openInNewTab').mockImplementation(() => {});
+  vi.spyOn(browser, 'goTo').mockImplementation(() => {});
+});
+
+describe('Setup wizard', () => {
+  it('starts with the owner account when there is none', async () => {
+    mockApi({ 'GET /api/setup/status': status({ needsOwner: true }) });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByRole('heading', { name: 'Create the owner account' })).toBeInTheDocument();
+  });
+
+  it('skips completed steps: Planning Center connected → Spotify app', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(false),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByRole('heading', { name: 'Spotify app' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Application ID')).not.toBeInTheDocument();
+    expect(screen.getByText(/must have Premium/)).toBeInTheDocument();
+  });
+
+  it('shows the redirect URI the server reports (e.g. from PUBLIC_URL) on the Spotify app step', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(false, false, 'https://sync.example.org/callback'),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByText('https://sync.example.org/callback')).toBeInTheDocument();
+  });
+
+  it('reopens a completed step from the step list', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(false),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await screen.findByRole('heading', { name: 'Spotify app' });
+    const steps = screen.getByRole('navigation', { name: 'Setup steps' });
+    await userEvent.click(within(steps).getByRole('button', { name: 'Planning Center' }));
+    expect(screen.getByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
+    expect(screen.getByText(/Connected to Grace Church/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Application ID')).toBeInTheDocument();
+  });
+
+  it('reopens the Planning Center step when the saved credentials no longer work (e.g. secret.key changed)', async () => {
+    const c = connections(false);
+    mockApi({
+      'GET /api/setup/status': status({ setupComplete: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': { ...c, pco: { connected: false, orgName: null, needsReconnect: true }, spotify: { ...c.spotify, needsReconnect: true } },
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
+    expect(screen.getByText(/saved Planning Center credentials no longer work/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Application ID')).toBeInTheDocument();
+  });
+
+  it('skips to playlists when both are connected', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true, spotifyConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true, true),
+      'GET /api/mappings': [],
+      'GET /api/pco/service-types': [],
+      'GET /api/spotify/playlists': [],
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByRole('heading', { name: 'Playlists' })).toBeInTheDocument();
+  });
+
+  it('paste mode: shows the redirect URI, opens Spotify, then submits the pasted address', async () => {
+    const calls = mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true),
+      'POST /api/connections/spotify/start': {
+        authorizeUrl: 'https://accounts.spotify.com/authorize?x=1',
+        redirectUri: 'http://127.0.0.1:8888/callback',
+        mode: 'paste',
+      },
+      'POST /api/connections/spotify/complete': { connected: true, displayName: 'Worship Team' },
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in to Spotify' }));
+    expect(await screen.findByText('http://127.0.0.1:8888/callback')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Spotify sign-in' }));
+    expect(browser.openInNewTab).toHaveBeenCalledWith('https://accounts.spotify.com/authorize?x=1');
+    const landed = 'http://127.0.0.1:8888/callback?code=abc&state=xyz';
+    await userEvent.type(screen.getByLabelText('Paste the address you landed on'), landed);
+    await userEvent.click(screen.getByRole('button', { name: 'Finish sign-in' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/connections/spotify/complete')).toBe(true));
+    const post = calls.find((c) => c.path === '/api/connections/spotify/complete')!;
+    expect(post.body).toEqual({ callbackUrl: landed });
+    expect(post.headers['content-type']).toBe('application/json');
+  });
+
+  it('direct mode navigates to Spotify', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true),
+      'POST /api/connections/spotify/start': {
+        authorizeUrl: 'https://accounts.spotify.com/authorize?y=2',
+        redirectUri: 'https://sync.example.org/callback',
+        mode: 'direct',
+      },
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in to Spotify' }));
+    await waitFor(() => expect(browser.goTo).toHaveBeenCalledWith('https://accounts.spotify.com/authorize?y=2'));
+  });
+
+  it('shows a friendly message for ?spotifyError, as text', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true),
+    });
+    renderWithProviders(<Setup />, { route: '/setup?spotifyError=denied' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/declined/);
+  });
+
+  it('shows the ?spotifyError message on whichever step is current', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(false),
+    });
+    renderWithProviders(<Setup />, { route: '/setup?spotifyError=unavailable' });
+    await screen.findByRole('heading', { name: 'Spotify app' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/isn’t responding/);
+  });
+
+  it('shows a generic message for an unknown ?spotifyError code, never the raw value', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true),
+    });
+    renderWithProviders(<Setup />, { route: '/setup?spotifyError=%3Cb%3Ehi%3C%2Fb%3E' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Spotify sign-in didn’t finish. Sign in to Spotify again.');
+    expect(alert).not.toHaveTextContent('hi');
+    expect(alert.querySelector('b')).toBeNull();
+  });
+
+  it('tests and saves Planning Center credentials', async () => {
+    const calls = mockApi({
+      'GET /api/setup/status': status({}),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(false),
+      'PUT /api/connections/pco': reply(400, { code: 'pco_auth_failed', error: 'x' }),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await userEvent.type(await screen.findByLabelText('Application ID'), 'app');
+    await userEvent.type(screen.getByLabelText('Secret'), 'sec');
+    await userEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Planning Center didn’t accept/);
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ appId: 'app', secret: 'sec' });
+  });
+});

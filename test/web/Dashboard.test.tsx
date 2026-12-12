@@ -1,0 +1,132 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { Dashboard } from '../../src/web/pages/Dashboard';
+import { mapping } from './fixtures';
+import { mockApi, renderWithProviders, type Handler } from './helpers';
+
+const conns = (spotify: Partial<{ needsReconnect: boolean }> = {}) => ({
+  pco: { connected: true, orgName: 'Grace Church', needsReconnect: false },
+  spotify: {
+    appConfigured: true,
+    connected: true,
+    displayName: 'worship',
+    needsReconnect: false,
+    premiumRequired: false,
+    redirectUri: 'http://127.0.0.1:8888/callback',
+    mode: 'paste',
+    ...spotify,
+  },
+});
+const noUpdate = { current: '1.2.0', channel: 'stable', update: null };
+
+function base(extra: Record<string, unknown> = {}) {
+  return mockApi({
+    'GET /api/mappings': [mapping()],
+    'GET /api/connections': conns(),
+    'GET /api/updates': noUpdate,
+    'GET /api/review/count': { count: 0 },
+    ...extra,
+  } as Record<string, Handler | object>);
+}
+
+const card = async (name: string) => (await screen.findByRole('heading', { level: 2, name })).closest('article')!;
+
+describe('Dashboard', () => {
+  it('shows a card per mapping with type, source, state, last sync and track count', async () => {
+    base({
+      'GET /api/mappings': [mapping(), mapping({ id: 'm2', type: 'songbook', name: 'Learning', trackCount: 31, lastSyncedAt: null })],
+    });
+    renderWithProviders(<Dashboard />);
+    const c = await card('Sunday Morning – Setlist');
+    expect(within(c).getByText('Setlist')).toBeInTheDocument();
+    expect(within(c).getByText('Sunday Morning')).toBeInTheDocument();
+    expect(within(c).getByText('Up to date')).toBeInTheDocument();
+    expect(within(c).getByText('6 tracks')).toBeInTheDocument();
+    const d = await card('Learning');
+    expect(within(d).getByText('31 tracks')).toBeInTheDocument();
+    expect(within(d).getByText('Never')).toBeInTheDocument();
+  });
+
+  it('refreshes one mapping and all of them', async () => {
+    const calls = base({
+      'POST /api/sync/mappings/m1': { mappingId: 'm1', name: 'Sunday Morning – Setlist', result: 'updated', state: 'ok', attentionReason: null, added: ['a'], removed: [] },
+      'POST /api/sync/all': {
+        runId: 'r1',
+        trigger: 'manual',
+        status: 'ok',
+        startedAt: '2026-12-09T12:00:00.000Z',
+        finishedAt: '2026-12-09T12:00:02.000Z',
+        results: [{ mappingId: 'm1', name: 'x', result: 'unchanged', state: 'ok', attentionReason: null, added: [], removed: [] }],
+      },
+    });
+    renderWithProviders(<Dashboard />);
+    const c = await card('Sunday Morning – Setlist');
+    await userEvent.click(within(c).getByRole('button', { name: /^Refresh/ }));
+    expect(await within(c).findByText(/1 added, 0 removed/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh all' }));
+    expect(await screen.findByText(/Synced 1 playlist/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/api/sync/mappings/m1', '/api/sync/all']);
+  });
+
+  it('explains what needs attention, naming the plan the server says it waits on', async () => {
+    const calls = base({
+      'GET /api/mappings': [
+        mapping({
+          id: 'w',
+          name: 'Waiting one',
+          state: 'needs_attention',
+          attentionReason: 'waiting_for_songs',
+          attentionPlan: { id: 'p9', title: 'Christmas Eve', date: '2099-12-24', time: '2099-12-24T23:00:00.000Z' },
+        }),
+        mapping({ id: 'c', name: 'Choosy', state: 'needs_attention', attentionReason: 'choose_plan' }),
+        mapping({ id: 'x', name: 'Gone', state: 'needs_attention', attentionReason: 'playlist_missing' }),
+      ],
+      'POST /api/mappings/x/recreate-playlist': { mapping: mapping({ id: 'x', name: 'Gone' }), sync: null },
+    });
+    renderWithProviders(<Dashboard />);
+    expect(await within(await card('Waiting one')).findByText('Waiting for Christmas Eve songs')).toBeInTheDocument();
+    // Rendered as given: the browser doesn't work out plans itself.
+    expect(calls.some((c) => c.path.includes('/plans'))).toBe(false);
+    const choosy = await card('Choosy');
+    expect(within(choosy).getByRole('link', { name: 'Choose a plan' })).toHaveAttribute('href', '/playlists#mapping-c');
+    const gone = await card('Gone');
+    expect(within(gone).getByText('Playlist missing on Spotify — re-create?')).toBeInTheDocument();
+    await userEvent.click(within(gone).getByRole('button', { name: 'Re-create playlist' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/mappings/x/recreate-playlist')).toBe(true));
+  });
+
+  it('shows a reconnect banner when the Spotify sign-in is broken', async () => {
+    base({ 'GET /api/connections': conns({ needsReconnect: true }) });
+    renderWithProviders(<Dashboard />);
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent(/Spotify/);
+    expect(within(banner).getByRole('link', { name: /Reconnect Spotify/ })).toHaveAttribute('href', '/setup');
+  });
+
+  it('shows a reconnect banner when the saved Planning Center credentials no longer work', async () => {
+    const c = conns();
+    base({ 'GET /api/connections': { ...c, pco: { connected: false, orgName: null, needsReconnect: true } } });
+    renderWithProviders(<Dashboard />);
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent(/saved Planning Center credentials no longer work/);
+    expect(within(banner).getByRole('link', { name: /Reconnect Planning Center/ })).toHaveAttribute('href', '/setup');
+  });
+
+  it('shows an update banner only when an update exists', async () => {
+    base();
+    const { unmount } = renderWithProviders(<Dashboard />);
+    await card('Sunday Morning – Setlist');
+    expect(screen.queryByText(/is available/)).not.toBeInTheDocument();
+    unmount();
+    base({ 'GET /api/updates': { ...noUpdate, update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } } });
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByText(/Version 1\.3\.0 is available/)).toBeInTheDocument();
+  });
+
+  it('points to the review screen when songs need review', async () => {
+    base({ 'GET /api/review/count': { count: 2 } });
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByRole('link', { name: /2 songs need review/ })).toHaveAttribute('href', '/review');
+  });
+});

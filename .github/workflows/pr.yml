@@ -1,0 +1,53 @@
+name: pr
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  lint-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck scripts/*.sh scripts/ci/*.sh
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Installer compose files match compose.yaml
+        run: node scripts/ci/compose-drift.mjs
+
+  nightly-gate:
+    # A promotion PR (dev into main) needs the latest nightly contract run on dev to be green.
+    if: github.base_ref == 'main' && github.head_ref == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Latest nightly must have succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          conclusion="$(gh run list --workflow nightly.yml --branch dev --status completed --limit 1 --json conclusion --jq '.[0].conclusion // ""')"
+          echo "Latest completed nightly conclusion: '${conclusion}'"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::The latest nightly run on dev is not green (conclusion: '${conclusion}')."
+            exit 1
+          fi

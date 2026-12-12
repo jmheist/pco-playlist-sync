@@ -1,0 +1,103 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { audit, type Actor } from '../audit/audit.js';
+import type { Db } from '../db/client.js';
+import { settings } from '../db/schema.js';
+
+const validTimeZone = (tz: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const SETTING_SCHEMAS = {
+  syncIntervalMinutes: z.number().int().min(15).max(1440),
+  matchThreshold: z.number().min(0).max(1),
+  closeCallMargin: z.number().min(0).max(1),
+  logRetentionDays: z.number().int().min(1).max(3650),
+  orgTimeZone: z.string().refine(validTimeZone, 'must be a valid IANA time zone'),
+  setupComplete: z.boolean(),
+  updateChannel: z.enum(['stable', 'beta']),
+};
+
+export type SettingsMap = { [K in keyof typeof SETTING_SCHEMAS]: z.infer<(typeof SETTING_SCHEMAS)[K]> };
+export type SettingKey = keyof SettingsMap;
+
+export const SETTING_DEFAULTS: SettingsMap = {
+  syncIntervalMinutes: 60,
+  matchThreshold: 0.75,
+  closeCallMargin: 0.05,
+  logRetentionDays: 365,
+  orgTimeZone: 'UTC',
+  setupComplete: false,
+  updateChannel: 'stable',
+};
+
+export interface Settings {
+  get<K extends SettingKey>(k: K): SettingsMap[K];
+  set<K extends SettingKey>(k: K, v: SettingsMap[K], actor: Actor): void;
+}
+
+export interface SettingsOptions {
+  /** Called when a stored value is unreadable or invalid. Receives the key only, never the value. */
+  warn?: (msg: string, meta: { key: string }) => void;
+  /** Called after a value has been stored (e.g. to reschedule the sync when its interval changes). */
+  onChange?: (key: SettingKey) => void;
+}
+
+export function createSettings(db: Db, opts: SettingsOptions = {}): Settings {
+  const warn = opts.warn ?? ((msg: string, meta: { key: string }) => console.warn(msg, meta));
+
+  const readRow = (k: SettingKey) => db.select().from(settings).where(eq(settings.key, k)).get();
+
+  const get = <K extends SettingKey>(k: K): SettingsMap[K] => {
+    const row = readRow(k);
+    if (!row) return SETTING_DEFAULTS[k];
+    try {
+      const parsed = SETTING_SCHEMAS[k].safeParse(JSON.parse(row.valueJson));
+      if (parsed.success) return parsed.data as SettingsMap[K];
+    } catch {
+      // fall through to the warning and default
+    }
+    warn(`Stored setting is invalid; using the default`, { key: k });
+    return SETTING_DEFAULTS[k];
+  };
+
+  /** What is actually stored: parsed JSON if parseable, else the raw string, null if absent. */
+  const rawStored = (k: SettingKey): unknown => {
+    const row = readRow(k);
+    if (!row) return null;
+    try {
+      return JSON.parse(row.valueJson) as unknown;
+    } catch {
+      return row.valueJson;
+    }
+  };
+
+  return {
+    get,
+    set(k, v, actor) {
+      const value = SETTING_SCHEMAS[k].parse(v) as SettingsMap[typeof k];
+      const valueJson = JSON.stringify(value);
+      db.transaction((tx) => {
+        const before = rawStored(k);
+        tx.insert(settings)
+          .values({ key: k, valueJson })
+          .onConflictDoUpdate({ target: settings.key, set: { valueJson } })
+          .run();
+        audit(tx as unknown as Db, {
+          actor,
+          action: 'settings.changed',
+          targetType: 'setting',
+          targetId: k,
+          before,
+          after: value,
+        });
+      });
+      opts.onChange?.(k);
+    },
+  };
+}

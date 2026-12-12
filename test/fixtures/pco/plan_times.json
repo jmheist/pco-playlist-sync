@@ -1,0 +1,6 @@
+{
+  "5002": [
+    { "type": "PlanTime", "id": "7001", "attributes": { "name": "Rehearsal", "time_type": "rehearsal", "starts_at": "2025-12-14T14:00:00Z", "ends_at": "2025-12-14T15:00:00Z" } },
+    { "type": "PlanTime", "id": "7002", "attributes": { "name": "Service", "time_type": "service", "starts_at": "2025-12-14T15:30:00Z", "ends_at": "2025-12-14T17:00:00Z" } }
+  ]
+}

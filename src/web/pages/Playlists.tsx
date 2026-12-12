@@ -1,0 +1,410 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link, useLocation } from 'react-router';
+import type { MatchSource } from '../../shared/types';
+import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
+import { ConfirmAction } from '../components/ConfirmAction';
+import { MappingForm, planLabel } from '../components/MappingForm';
+import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
+import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
+import { sourceText, stateText, TYPE_LABELS } from '../mappingText';
+import type { FocusState } from './Review';
+
+const SOURCES: Record<MatchSource, string> = { manual: 'Chosen by hand', pco_link: 'Planning Center link', auto: 'Automatic' };
+const weeksValid = (s: string) => /^\d{1,2}$/.test(s) && Number(s) <= 52;
+
+/** Upcoming plans of a setlist's service type (PCO read, cached per service type). */
+function useUpcoming(m: Mapping, enabled: boolean) {
+  const plans = useQuery({
+    queryKey: ['plans', m.serviceTypeId],
+    queryFn: () => api.plans(m.serviceTypeId!),
+    enabled: enabled && m.serviceTypeId !== null,
+  });
+  return { ...plans, upcoming: plans.data ? upcomingPlans(plans.data) : [] };
+}
+
+function useMappingMutation<T>(fn: (v: T) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['mappings'] });
+      void qc.invalidateQueries({ queryKey: ['mapping-songs'] });
+      void qc.invalidateQueries({ queryKey: ['review-count'] });
+    },
+  });
+}
+
+function PinControl({ m }: { m: Mapping }) {
+  const id = useId();
+  const plans = useUpcoming(m, true);
+  const pin = useMappingMutation((planId: string | null) => api.pinPlan(m.id, planId));
+  const pinnedListed = m.pinnedPlanId === null || plans.upcoming.some((p) => p.id === m.pinnedPlanId);
+  return (
+    <div className="field pin">
+      <label htmlFor={`${id}-pin`}>Follow</label>
+      <select
+        id={`${id}-pin`}
+        value={pin.isPending ? (pin.variables ?? '') : (m.pinnedPlanId ?? '')}
+        onChange={(e) => pin.mutate(e.target.value || null)}
+        disabled={pin.isPending || !plans.isSuccess}
+        aria-describedby={`${id}-pin-note`}
+      >
+        <option value="">The next plan (rolls on after each service)</option>
+        {!pinnedListed && <option value={m.pinnedPlanId!}>The pinned plan</option>}
+        {plans.upcoming.map((p) => (
+          <option key={p.id} value={p.id}>
+            Pinned: {planLabel(p)}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-pin-note`} className="muted field-note">
+        A pinned plan stays until its last service ends, then the setlist rolls on again.
+      </p>
+      {plans.isError && (
+        <p className="error" role="alert">
+          {friendlyError(plans.error)}
+        </p>
+      )}
+      {pin.isError && (
+        <p className="error" role="alert">
+          {friendlyError(pin.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Duplicate plans on one day: the admin picks the one the setlist follows (it acts as a pin). The plans are the ones the last sync offered. */
+function ChoosePlan({ m }: { m: Mapping }) {
+  const choose = useMappingMutation((planId: string) => api.choosePlan(m.id, planId));
+  const candidates = m.candidatePlans ?? [];
+  return (
+    <div className="choose-plan" role="group" aria-label={`Choose a plan for ${m.name}`}>
+      <p>
+        <strong>Choose a plan.</strong> More than one plan falls on the same day. The playlist keeps its songs until you pick the one it
+        should follow.
+      </p>
+      {candidates.length === 0 && <p className="muted">Refresh this playlist to see the plans to choose from.</p>}
+      <div className="choose-plan-options">
+        {candidates.map((p) => {
+          const time = planRefTime(p);
+          return (
+            <button key={p.id} type="button" className="secondary" onClick={() => choose.mutate(p.id)} disabled={choose.isPending}>
+              {planRefLabel(p)}
+              {time && <span className="muted">&nbsp;· {time}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {choose.isError && (
+        <p className="error" role="alert">
+          {friendlyError(choose.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
+  const id = useId();
+  const [name, setName] = useState(m.name);
+  const [enabled, setEnabled] = useState(m.enabled);
+  const [isPublic, setPublic] = useState(m.public);
+  const [weeksBack, setWeeksBack] = useState(String(m.weeksBack));
+  const [weeksAhead, setWeeksAhead] = useState(String(m.weeksAhead));
+  const [swap, setSwap] = useState(false);
+  const [playlist, setPlaylist] = useState<PickerValue>(null);
+  const [error, setError] = useState<string | null>(null);
+  const save = useMappingMutation((body: UpdateMapping) => api.updateMapping(m.id, body));
+  const songbook = m.type === 'songbook';
+
+  const body: UpdateMapping = {};
+  if (name.trim() !== m.name) body.name = name.trim();
+  if (enabled !== m.enabled) body.enabled = enabled;
+  if (isPublic !== m.public) body.public = isPublic;
+  if (songbook && weeksValid(weeksBack) && Number(weeksBack) !== m.weeksBack) body.weeksBack = Number(weeksBack);
+  if (songbook && weeksValid(weeksAhead) && Number(weeksAhead) !== m.weeksAhead) body.weeksAhead = Number(weeksAhead);
+  if (swap && playlist) {
+    body.playlist = toPlaylistChoice(playlist, name.trim() || m.name);
+    body.confirmReplace = playlist.kind === 'existing' && playlist.confirmed;
+  }
+  const ready =
+    name.trim() !== '' &&
+    (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
+    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name)) &&
+    !save.isPending;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    if (Object.keys(body).length === 0) {
+      onDone();
+      return;
+    }
+    setError(null);
+    save.mutate(body, {
+      onSuccess: onDone,
+      onError: (err) => {
+        setError(friendlyError(err));
+        if (err instanceof ApiError && err.code === 'confirm_replace_required' && playlist?.kind === 'existing') {
+          const n = typeof err.body.trackCount === 'number' ? err.body.trackCount : Math.max(playlist.trackCount, 1);
+          setPlaylist({ ...playlist, trackCount: n, confirmed: false });
+        }
+      },
+    });
+  };
+
+  return (
+    <form className="edit-mapping" onSubmit={submit} noValidate>
+      <div className="field">
+        <label htmlFor={`${id}-name`}>Name</label>
+        <input id={`${id}-name`} type="text" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={name.trim() === ''} />
+        <p className="muted field-note">Also renames the playlist on Spotify.</p>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        Keep this playlist in sync
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />
+        Public playlist (anyone with the link can find it on Spotify)
+      </label>
+      {songbook && (
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor={`${id}-back`}>Weeks back</label>
+            <input
+              id={`${id}-back`}
+              type="number"
+              min={0}
+              max={52}
+              value={weeksBack}
+              onChange={(e) => setWeeksBack(e.target.value)}
+              aria-invalid={!weeksValid(weeksBack)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-ahead`}>Weeks ahead</label>
+            <input
+              id={`${id}-ahead`}
+              type="number"
+              min={0}
+              max={52}
+              value={weeksAhead}
+              onChange={(e) => setWeeksAhead(e.target.value)}
+              aria-invalid={!weeksValid(weeksAhead)}
+            />
+          </div>
+          <p className="muted field-note">Songs from services in this window, 0 to 52 weeks each way.</p>
+        </div>
+      )}
+      {swap ? (
+        <>
+          <PlaylistPicker value={playlist} onChange={setPlaylist} suggestedName={name.trim() || m.name} selfMappingId={m.id} />
+          <p className="muted small">The current playlist stays on Spotify as it is.</p>
+        </>
+      ) : (
+        <p>
+          <button type="button" className="link" onClick={() => setSwap(true)}>
+            Use a different Spotify playlist
+          </button>
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="submit" className="primary" disabled={!ready}>
+          {save.isPending ? 'Saving…' : 'Save changes'}
+        </button>
+        <button type="button" className="link" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function SongRow({ s }: { s: MappingSong }) {
+  const title = s.title ?? 'Untitled song';
+  const q = new URLSearchParams({ songId: s.songId });
+  if (s.arrangementId) q.set('arrangementId', s.arrangementId);
+  const focus: FocusState = { title: s.title, author: s.author };
+  return (
+    <li className="song-row">
+      <div className="song-pco">
+        <span className="song-title">{title}</span>
+        {s.author && <span className="muted small">{s.author}</span>}
+      </div>
+      <div className="song-match">
+        {s.track ? (
+          <span>
+            {s.track.name} <span className="muted">· {s.track.artists.join(', ')}</span>
+          </span>
+        ) : s.trackId && SPOTIFY_ID.test(s.trackId) ? (
+          <a href={`https://open.spotify.com/track/${s.trackId}`} target="_blank" rel="noopener noreferrer">
+            Open on Spotify
+          </a>
+        ) : (
+          <span className="muted">No match; left off the playlist</span>
+        )}
+        <span className="song-tags">
+          {s.source && <span className="tag">{SOURCES[s.source]}</span>}
+          {s.reviewReason && <span className="tag tag-warn">Needs review</span>}
+        </span>
+      </div>
+      <Link to={`/review?${q.toString()}`} state={focus} aria-label={`Change match for ${title}`}>
+        Change match
+      </Link>
+    </li>
+  );
+}
+
+function SongList({ m }: { m: Mapping }) {
+  const songs = useQuery({ queryKey: ['mapping-songs', m.id], queryFn: () => api.mappingSongs(m.id) });
+  if (songs.isPending) return <p className="muted">Loading songs…</p>;
+  if (songs.isError) {
+    return (
+      <p className="error" role="alert">
+        {friendlyError(songs.error)}
+      </p>
+    );
+  }
+  if (songs.data.songs.length === 0) return <p className="muted">No songs yet. They appear after the first sync that finds songs.</p>;
+  return (
+    <ul className="songs" aria-label={`Songs on ${m.name}`}>
+      {songs.data.songs.map((s) => (
+        <SongRow key={`${s.songId}:${s.arrangementId ?? ''}`} s={s} />
+      ))}
+    </ul>
+  );
+}
+
+function MappingPanel({ m }: { m: Mapping }) {
+  const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
+  const del = useMappingMutation(() => api.deleteMapping(m.id));
+  const state = stateText(m);
+  const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
+  return (
+    <article className="card" id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
+      <header className="card-head">
+        <h2 id={`pl-${m.id}`} className="card-title">
+          {m.name}
+        </h2>
+        <span className={`tag tag-${state.tone}`}>{state.label}</span>
+      </header>
+      <dl className="facts">
+        <div>
+          <dt>Kind</dt>
+          <dd>{TYPE_LABELS[m.type]}</dd>
+        </div>
+        <div>
+          <dt>From</dt>
+          <dd>{sourceText(m)}</dd>
+        </div>
+        <div>
+          <dt>Visibility</dt>
+          <dd>{m.public ? 'Public' : 'Private'}</dd>
+        </div>
+        <div>
+          <dt>Last sync</dt>
+          <dd>{formatDateTime(m.lastSyncedAt)}</dd>
+        </div>
+        <div>
+          <dt>Tracks</dt>
+          <dd>{m.trackCount === null ? 'Not synced yet' : plural(m.trackCount, 'track')}</dd>
+        </div>
+      </dl>
+      {m.state === 'frozen' && (
+        <p className="muted small">This plan is over, so the playlist no longer changes. It stays on Spotify; delete the mapping when you no longer need it.</p>
+      )}
+      {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
+      {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
+      {del.isError && (
+        <p className="error" role="alert">
+          {friendlyError(del.error)}
+        </p>
+      )}
+      <div className="card-actions">
+        <button type="button" className="secondary" aria-expanded={view === 'edit'} aria-label={`Edit ${m.name}`} onClick={() => toggle('edit')}>
+          Edit
+        </button>
+        <button type="button" className="secondary" aria-expanded={view === 'songs'} aria-label={`Songs on ${m.name}`} onClick={() => toggle('songs')}>
+          Songs
+        </button>
+        <ConfirmAction
+          label="Delete"
+          ariaLabel={`Delete ${m.name}`}
+          question="Stop syncing and delete this mapping? The playlist stays on Spotify."
+          confirmLabel="Yes, delete"
+          onConfirm={() => del.mutate(undefined)}
+          busy={del.isPending}
+          danger
+        />
+      </div>
+      {view === 'edit' && <EditMapping key={m.updatedAt} m={m} onDone={() => setView('none')} />}
+      {view === 'songs' && <SongList m={m} />}
+    </article>
+  );
+}
+
+export function Playlists() {
+  const mappings = useQuery({ queryKey: ['mappings'], queryFn: api.mappings });
+  const [adding, setAdding] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const { hash } = useLocation();
+  const loaded = mappings.isSuccess;
+
+  // Dashboard links (#mapping-<id>) land on the right card once the list is there.
+  useEffect(() => {
+    if (loaded && hash.startsWith('#mapping-')) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, hash]);
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>Playlists</h1>
+        <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          {adding ? 'Close' : 'Add a playlist'}
+        </button>
+      </div>
+      <p className="muted">
+        Each playlist follows a Planning Center service type or plan. The app owns these playlists: tracks added by hand on Spotify are removed at
+        the next change.
+      </p>
+      {message && (
+        <p className="ok" role="status">
+          {message}
+        </p>
+      )}
+      {adding && (
+        <section className="panel" aria-labelledby="add-h">
+          <h2 id="add-h">Add a playlist</h2>
+          <MappingForm
+            onSaved={(r) => {
+              setAdding(false);
+              setMessage(`${r.mapping.name} was added.`);
+            }}
+          />
+        </section>
+      )}
+      {mappings.isPending && <p className="muted">Loading…</p>}
+      {mappings.isError && (
+        <p className="error" role="alert">
+          {friendlyError(mappings.error)}
+        </p>
+      )}
+      {mappings.isSuccess && mappings.data.length === 0 && !adding && <p className="empty">No playlists yet. Add one to start syncing.</p>}
+      {mappings.isSuccess && (
+        <div className="cards cards-wide">
+          {mappings.data.map((m) => (
+            <MappingPanel key={m.id} m={m} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

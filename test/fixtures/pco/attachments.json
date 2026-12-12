@@ -1,0 +1,12 @@
+{
+  "song": {
+    "300": [
+      { "type": "Attachment", "id": "600", "attributes": { "filename": "Spotify link", "content_type": "text/uri-list", "url": "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "linked_url": "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "pco_type": "AttachmentSpotify", "remote_link": null } }
+    ]
+  },
+  "arrangement": {
+    "300/400": [
+      { "type": "Attachment", "id": "601", "attributes": { "filename": "YouTube link", "content_type": "text/uri-list", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "linked_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "pco_type": "AttachmentYoutube", "remote_link": null } }
+    ]
+  }
+}

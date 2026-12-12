@@ -1,0 +1,153 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { Playlists } from '../../src/web/pages/Playlists';
+import { mapping } from './fixtures';
+import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
+
+const plan = (id: string, title: string | null, start: string) => ({
+  id,
+  serviceTypeId: 'st1',
+  title,
+  firstTimeStart: start,
+  lastTimeEnd: new Date(new Date(start).getTime() + 2 * 3_600_000).toISOString(),
+  songCount: 4,
+});
+const plans = [
+  plan('past', 'Long ago', '2020-01-05T15:00:00.000Z'),
+  plan('p8', 'Christmas morning', '2099-12-25T15:00:00.000Z'),
+  plan('p9', 'Christmas evening', '2099-12-25T22:00:00.000Z'),
+  plan('p10', 'New Year', '2100-01-03T15:00:00.000Z'),
+];
+const settings = {
+  syncIntervalMinutes: 60,
+  matchThreshold: 0.75,
+  closeCallMargin: 0.05,
+  logRetentionDays: 365,
+  orgTimeZone: 'UTC',
+  updateChannel: 'stable',
+  setupComplete: true,
+};
+
+function base(extra: Record<string, unknown> = {}) {
+  return mockApi({
+    'GET /api/mappings': [mapping()],
+    'GET /api/pco/service-types/st1/plans': plans,
+    'GET /api/settings': settings,
+    'GET /api/spotify/playlists': [],
+    'GET /api/pco/service-types': [{ id: 'st1', name: 'Sunday Morning' }],
+    ...extra,
+  } as Record<string, Handler | object>);
+}
+
+const card = async (name = 'Sunday Morning – Setlist') => (await screen.findByRole('heading', { level: 2, name })).closest('article')!;
+const result = (m = mapping()) => ({ mapping: m, sync: null });
+
+describe('Playlists', () => {
+  it('opens the add form', async () => {
+    base();
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a playlist' }));
+    expect(await screen.findByLabelText('Service type')).toBeInTheDocument();
+  });
+
+  it('pins a setlist to a future plan and unpins it', async () => {
+    const calls = base({ 'POST /api/mappings/m1/pin': result() });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    const select = within(c).getByLabelText('Follow');
+    await within(c).findByRole('option', { name: /Christmas evening/ });
+    expect(within(c).queryByRole('option', { name: /Long ago/ })).not.toBeInTheDocument();
+    await userEvent.selectOptions(select, 'p9');
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toEqual({ planId: 'p9' }));
+    await userEvent.selectOptions(select, '');
+    await waitFor(() => expect(calls.filter((x) => x.method === 'POST').at(-1)!.body).toEqual({ planId: null }));
+  });
+
+  it('asks which of the same-day plans a setlist should follow', async () => {
+    const calls = base({
+      'GET /api/mappings': [
+        mapping({
+          state: 'needs_attention',
+          attentionReason: 'choose_plan',
+          candidatePlans: [
+            { id: 'p8', title: 'Christmas morning', date: '2099-12-25', time: '2099-12-25T15:00:00.000Z' },
+            { id: 'p9', title: 'Christmas evening', date: '2099-12-25', time: '2099-12-25T22:00:00.000Z' },
+          ],
+        }),
+      ],
+      'POST /api/mappings/m1/choose-plan': result(),
+    });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    const prompt = await within(c).findByRole('group', { name: /Choose a plan/ });
+    const options = within(prompt).getAllByRole('button');
+    // Exactly the server's candidates, not every upcoming plan (p10 is upcoming but not offered).
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringMatching(/Christmas morning/), expect.stringMatching(/Christmas evening/)]);
+    expect(options[0]).toHaveTextContent(/Dec/);
+    expect(options[0]).toHaveTextContent(/25/);
+    await userEvent.click(options[1]!);
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')).toMatchObject({ path: '/api/mappings/m1/choose-plan', body: { planId: 'p9' } }));
+  });
+
+  it('edits a mapping and sends only what changed', async () => {
+    const calls = base({ 'PATCH /api/mappings/m1': result(mapping({ name: 'Band set' })) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const name = within(c).getByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Band set');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ name: 'Band set' }));
+  });
+
+  it('shows a 400 from saving an edit', async () => {
+    base({ 'PATCH /api/mappings/m1': reply(409, { code: 'playlist_missing', error: 'x' }) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await userEvent.click(within(c).getByLabelText(/Public playlist/));
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    expect(await within(c).findByRole('alert')).toHaveTextContent(/no longer exists/);
+  });
+
+  it('lists the songs with a Change match link to the review screen', async () => {
+    base({
+      'GET /api/mappings/m1/songs': {
+        songs: [
+          {
+            songId: 's1',
+            arrangementId: 'a1',
+            title: 'Great Is Thy Faithfulness',
+            author: 'Thomas Chisholm',
+            trackId: 'c1',
+            source: 'auto',
+            reviewReason: null,
+            track: { id: 'c1', name: 'Great Is Thy Faithfulness (Live)', artists: ['Band'] },
+          },
+          { songId: 's2', arrangementId: null, title: 'Way Maker', author: null, trackId: null, source: 'auto', reviewReason: 'no_match', track: null },
+        ],
+      },
+    });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Songs/ }));
+    const list = await within(c).findByRole('list', { name: /Songs on/ });
+    expect(within(list).getByText('Great Is Thy Faithfulness (Live)')).toBeInTheDocument();
+    const links = within(list).getAllByRole('link', { name: /Change match/ });
+    expect(links[0]).toHaveAttribute('href', '/review?songId=s1&arrangementId=a1');
+    expect(links[1]).toHaveAttribute('href', '/review?songId=s2');
+    expect(within(list).getByText(/No match/)).toBeInTheDocument();
+  });
+
+  it('deletes a mapping after confirmation', async () => {
+    const calls = base({ 'DELETE /api/mappings/m1': reply(204, undefined) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Delete/ }));
+    expect(calls.some((x) => x.method === 'DELETE')).toBe(false);
+    await userEvent.click(within(c).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.some((x) => x.method === 'DELETE' && x.path === '/api/mappings/m1')).toBe(true));
+  });
+});

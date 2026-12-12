@@ -7,3 +7,9 @@ playwright-report/
 *.db
 .env
 tmpdata/
+.env.*
+!.env.example
+data/
+secret.key
+*.db-wal
+*.db-shm

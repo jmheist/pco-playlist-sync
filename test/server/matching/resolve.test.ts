@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { makeTestDb } from '../../helpers/db.js';
+import { createSettings } from '../../../src/server/settings/settings.js';
+import {
+  chooseMatch,
+  ExplicitTrackError,
+  listNeedsReview,
+  parseSpotifyTrackId,
+  resolveSong,
+  type ResolveCtx,
+} from '../../../src/server/matching/resolve.js';
+import { clearHintTitleCache, fetchHintTitles } from '../../../src/server/matching/videoTitles.js';
+import { auditLog, songMatches } from '../../../src/server/db/schema.js';
+import { SpotifyUnavailableError } from '../../../src/server/spotify/auth.js';
+import type { SpotifyClient } from '../../../src/server/spotify/client.js';
+import type { PlanSong, SongLink, SpotifyTrack } from '../../../src/shared/types.js';
+
+const track = (id: string, over: Partial<SpotifyTrack> = {}): SpotifyTrack => ({
+  id, uri: `spotify:track:${id}`, name: 'Goodness of God', artists: ['Jenn Johnson'], album: 'A',
+  albumArtUrl: null, durationMs: 1, explicit: false, ...over,
+});
+const song = (over: Partial<PlanSong> = {}): PlanSong => ({
+  itemId: 'i1', sequence: 1, songId: 's1', arrangementId: 'a1', title: 'Goodness of God',
+  author: 'Jenn Johnson', ccli: null, arrangementName: null, key: null, bpm: null, links: [], ...over,
+});
+const spLink = (id: string, source: SongLink['source'] = 'song'): SongLink => ({
+  url: `https://open.spotify.com/track/${id}?si=abc`, kind: 'spotify', source,
+});
+
+let catalog: Map<string, SpotifyTrack>;
+let searchResults: SpotifyTrack[];
+let spotify: SpotifyClient;
+let search: ReturnType<typeof vi.fn>;
+let getTracks: ReturnType<typeof vi.fn>;
+let ctx: ResolveCtx;
+
+beforeEach(() => {
+  clearHintTitleCache();
+  catalog = new Map();
+  searchResults = [];
+  search = vi.fn(async () => searchResults);
+  getTracks = vi.fn(async (ids: string[]) => ids.map((i) => catalog.get(i)).filter((t): t is SpotifyTrack => !!t));
+  spotify = { search, getTracks } as unknown as SpotifyClient;
+  const { db } = makeTestDb();
+  ctx = { db, spotify, settings: createSettings(db), trackCache: new Map() };
+});
+
+const addCat = (...ts: SpotifyTrack[]) => ts.forEach((t) => catalog.set(t.id, t));
+const choose = (arr: string | null, id: string, link: string | null = null) =>
+  chooseMatch(ctx, { kind: 'system' }, 's1', arr, id, link);
+const rows = () => ctx.db.select().from(songMatches).all();
+
+describe('parseSpotifyTrackId', () => {
+  it('parses urls and uris, ignores other links', () => {
+    expect(parseSpotifyTrackId('https://open.spotify.com/track/abc123?si=x')).toBe('abc123');
+    expect(parseSpotifyTrackId('https://open.spotify.com/intl-de/track/abc123')).toBe('abc123');
+    expect(parseSpotifyTrackId('spotify:track:abc123')).toBe('abc123');
+    expect(parseSpotifyTrackId('https://open.spotify.com/album/abc123')).toBeNull();
+    expect(parseSpotifyTrackId('https://open.spotify.com/playlist/abc123')).toBeNull();
+  });
+});
+
+describe('resolveSong', () => {
+  it('manual beats a PCO link (link unchanged since choice)', async () => {
+    addCat(track('man'), track('lnk'));
+    await choose('a1', 'man', 'lnk');
+    const r = await resolveSong(ctx, song({ links: [spLink('lnk')] }));
+    expect(r).toMatchObject({ source: 'manual', needsReview: null });
+    expect(r.track?.id).toBe('man');
+  });
+
+  it('a changed PCO link overrides manual and flags pco_link_changed', async () => {
+    addCat(track('man'), track('old'), track('new'));
+    await choose('a1', 'man', 'old');
+    const r = await resolveSong(ctx, song({ links: [spLink('new')] }));
+    expect(r).toMatchObject({ source: 'pco_link', needsReview: 'pco_link_changed' });
+    expect(r.track?.id).toBe('new');
+    const [item] = listNeedsReview(ctx.db);
+    expect(item).toMatchObject({ reason: 'pco_link_changed', songId: 's1', arrangementId: 'a1', usedBy: [] });
+    expect(item!.candidates.map((t) => t.id)).toEqual(['new', 'man']);
+    // choosing again clears the flag
+    await choose('a1', 'new', 'new');
+    expect(listNeedsReview(ctx.db)).toEqual([]);
+  });
+
+  it('a manual choice made with no link is overridden when a link appears', async () => {
+    addCat(track('man'), track('new'));
+    await choose('a1', 'man', null);
+    const r = await resolveSong(ctx, song({ links: [spLink('new')] }));
+    expect(r.needsReview).toBe('pco_link_changed');
+  });
+
+  it('uses the link track (arrangement link before song link) with no review', async () => {
+    addCat(track('arr'), track('sng'));
+    const r = await resolveSong(ctx, song({ links: [spLink('sng', 'song'), spLink('arr', 'arrangement')] }));
+    expect(r).toMatchObject({ source: 'pco_link', needsReview: null });
+    expect(r.track?.id).toBe('arr');
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('skips an explicit PCO link, flags explicit and falls through to search', async () => {
+    addCat(track('lnk', { explicit: true }));
+    searchResults = [track('good')];
+    const r = await resolveSong(ctx, song({ links: [spLink('lnk')] }));
+    expect(r.track?.id).toBe('good');
+    expect(r.needsReview).toBe('explicit');
+    expect(listNeedsReview(ctx.db)[0]?.reason).toBe('explicit');
+  });
+
+  it('reuses a stored auto match without searching and does not refetch cached tracks', async () => {
+    searchResults = [track('good')];
+    await resolveSong(ctx, song());
+    expect(search).toHaveBeenCalledTimes(1);
+    addCat(track('good'));
+    const r = await resolveSong(ctx, song());
+    expect(r).toMatchObject({ source: 'auto', needsReview: null });
+    expect(r.track?.id).toBe('good');
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(getTracks).not.toHaveBeenCalled(); // search filled the per-run cache
+  });
+
+  it('a stored auto match that has become explicit is not returned', async () => {
+    searchResults = [track('good')];
+    await resolveSong(ctx, song());
+    ctx.trackCache.clear();
+    addCat(track('good', { explicit: true }));
+    searchResults = [track('better')];
+    const r = await resolveSong(ctx, song());
+    expect(r.track?.id).toBe('better');
+    expect(r.needsReview).toBe('explicit');
+  });
+
+  it('a stored manual match that is explicit is not returned', async () => {
+    addCat(track('man'));
+    await choose('a1', 'man');
+    ctx.trackCache.clear();
+    addCat(track('man', { explicit: true }));
+    searchResults = [track('good')];
+    const r = await resolveSong(ctx, song());
+    expect(r.track?.id).toBe('good');
+    expect(r.needsReview).toBe('explicit');
+    expect(rows().find((x) => x.source === 'manual')?.spotifyTrackId).toBe('man'); // manual choice kept
+    expect(listNeedsReview(ctx.db)).toEqual([expect.objectContaining({ songId: 's1', arrangementId: 'a1', reason: 'explicit' })]);
+  });
+
+  it('prefers an arrangement match over a song-level match', async () => {
+    addCat(track('arrM'), track('songM'));
+    await choose(null, 'songM');
+    await choose('a1', 'arrM');
+    expect((await resolveSong(ctx, song())).track?.id).toBe('arrM');
+    expect((await resolveSong(ctx, song({ arrangementId: 'other' }))).track?.id).toBe('songM');
+    expect((await resolveSong(ctx, song({ arrangementId: null }))).track?.id).toBe('songM');
+  });
+
+  it('stores auto matches with candidates, confidence and a song snapshot', async () => {
+    searchResults = [track('good'), track('x', { name: 'Other Thing', artists: ['Nobody'] })];
+    await resolveSong(ctx, song({ arrangementId: null }));
+    const [row] = rows();
+    expect(row).toMatchObject({ pcoArrangementId: '', source: 'auto', spotifyTrackId: 'good', needsReview: false, updatedBy: 'system' });
+    expect(JSON.parse(row!.candidatesJson!)).toHaveLength(2);
+    expect(JSON.parse(row!.songSnapshotJson!).title).toBe('Goodness of God');
+  });
+
+  it('flags low confidence and lists it for review with candidates and snapshot', async () => {
+    searchResults = [track('meh', { name: 'Totally Different', artists: ['Nobody'] })];
+    const r = await resolveSong(ctx, song());
+    expect(r.needsReview).toBe('low_confidence');
+    const [item] = listNeedsReview(ctx.db);
+    expect(item).toMatchObject({ reason: 'low_confidence', current: { id: 'meh' } });
+    expect(item!.song.title).toBe('Goodness of God');
+  });
+
+  it('no results gives track null / no_match, and explicit-only results are never returned', async () => {
+    searchResults = [track('e', { explicit: true })];
+    const r = await resolveSong(ctx, song());
+    expect(r).toEqual({ track: null, source: 'auto', needsReview: 'no_match' });
+    expect(rows()[0]!.spotifyTrackId).toBeNull();
+  });
+
+  it('stops searching once a confident query is found, otherwise tries every query', async () => {
+    searchResults = [track('good')];
+    await resolveSong(ctx, song());
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith(expect.stringContaining('track:"Goodness of God"'), 10);
+    search.mockClear();
+    searchResults = [];
+    await resolveSong(ctx, song({ songId: 's2' }));
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it('YouTube hint titles feed the queries', async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ title: 'Goodness Of God (Live) Official' }))) as unknown as typeof fetch;
+    ctx.fetch = fetchFn;
+    searchResults = [];
+    await resolveSong(ctx, song({ links: [{ url: 'https://youtu.be/xyz', kind: 'youtube', source: 'song' }] }));
+    const queries = search.mock.calls.map((c) => c[0] as string);
+    expect(queries).toContain('"Goodness Of God (Live) Official"');
+  });
+
+  it('Spotify outages propagate', async () => {
+    search.mockRejectedValue(new SpotifyUnavailableError('down'));
+    await expect(resolveSong(ctx, song())).rejects.toBeInstanceOf(SpotifyUnavailableError);
+  });
+});
+
+describe('chooseMatch', () => {
+  it('throws for explicit tracks and stores nothing', async () => {
+    addCat(track('e', { explicit: true }));
+    await expect(choose('a1', 'e')).rejects.toBeInstanceOf(ExplicitTrackError);
+    expect(rows()).toEqual([]);
+  });
+
+  it('throws for unknown tracks', async () => {
+    await expect(choose('a1', 'nope')).rejects.toThrow(/not found/);
+  });
+
+  it('stores a manual match with the link, clears review, audits', async () => {
+    addCat(track('man'));
+    searchResults = [track('meh', { name: 'Totally Different', artists: ['Nobody'] })];
+    await resolveSong(ctx, song());
+    expect(listNeedsReview(ctx.db)).toHaveLength(1);
+    await chooseMatch(ctx, { kind: 'user', userId: 'u1' }, 's1', 'a1', 'https://open.spotify.com/track/man', 'lnk');
+    expect(listNeedsReview(ctx.db)).toEqual([]);
+    expect(rows()[0]).toMatchObject({ source: 'manual', spotifyTrackId: 'man', pcoLinkAtChoice: 'lnk', needsReview: false, reviewReason: null, updatedBy: 'u1' });
+    expect(ctx.db.select().from(auditLog).where(eq(auditLog.action, 'match.chosen')).all()).toHaveLength(1);
+  });
+});
+
+describe('fetchHintTitles', () => {
+  const yt = (u: string): SongLink => ({ url: u, kind: 'youtube', source: 'song' });
+  it('only queries YouTube links via oEmbed, caches, and ignores errors', async () => {
+    const fetchFn = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes('bad') ? new Response('no', { status: 404 }) : new Response(JSON.stringify({ title: 'T' })),
+    ) as unknown as typeof fetch;
+    const links = [yt('https://youtu.be/ok'), yt('https://youtu.be/bad'), { url: 'https://x.test', kind: 'other' as const, source: 'song' as const }];
+    expect(await fetchHintTitles(links, fetchFn)).toEqual(['T']);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(String((fetchFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0])).toBe(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent('https://youtu.be/ok')}&format=json`,
+    );
+    await fetchHintTitles(links, fetchFn);
+    expect(fetchFn).toHaveBeenCalledTimes(3); // ok cached, bad retried
+  });
+
+  it('expires the cache after 24 h and swallows network errors', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn(async () => new Response(JSON.stringify({ title: 'T' }))) as unknown as typeof fetch;
+      await fetchHintTitles([yt('https://youtu.be/a')], fetchFn);
+      vi.setSystemTime(Date.now() + 25 * 3600_000);
+      await fetchHintTitles([yt('https://youtu.be/a')], fetchFn);
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+      const boom = vi.fn(async () => { throw new Error('net'); }) as unknown as typeof fetch;
+      expect(await fetchHintTitles([yt('https://youtu.be/z')], boom)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

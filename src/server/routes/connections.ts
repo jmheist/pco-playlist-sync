@@ -1,0 +1,185 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { audit, type Actor } from '../audit/audit.js';
+import { getSession, readSessionToken } from '../auth/sessions.js';
+import { mappings } from '../db/schema.js';
+import { PcoAuthError, PcoHttpError } from '../pco/http.js';
+import { redirectUriFor, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
+import { PREMIUM_REQUIRED } from '../spotify/client.js';
+import type { RouteCtx } from './context.js';
+import { ApiError } from './errors.js';
+
+/** PCO IDs are numeric strings; Spotify IDs are base62. Both are interpolated into URL paths, so keep them tight. */
+export const pcoId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'invalid id');
+export const spotifyId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'invalid id');
+
+const DAY_MS = 86_400_000;
+const MAX_PLAN_RANGE_MS = 400 * DAY_MS;
+
+const pcoCredsSchema = z.object({ appId: z.string().trim().min(1).max(256), secret: z.string().trim().min(1).max(256) });
+const spotifyAppSchema = z.object({
+  clientId: z.string().trim().min(1).max(128),
+  clientSecret: z.string().trim().min(1).max(128),
+});
+const completeSchema = z.object({ callbackUrl: z.string().min(1).max(4096) });
+const plansQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
+
+const SPOTIFY_TOKEN_KEYS = ['spotify.refreshToken', 'spotify.accessToken', 'spotify.accessTokenExpiresAt'] as const;
+
+/**
+ * The Spotify redirect URI for this request and how the browser gets back: HTTPS when the public URL is HTTPS or
+ * this request came over HTTPS (built-in TLS, or a trusted proxy's X-Forwarded-Proto when TRUST_PROXY is on:
+ * Fastify's trustProxy sets req.protocol and req.host) lands on /callback directly; otherwise the user pastes the
+ * address back. Shared by GET /connections (shown before sign-in) and the start route.
+ */
+function spotifyRedirect(ctx: RouteCtx, req: FastifyRequest): { redirectUri: string; mode: 'direct' | 'paste' } {
+  const redirectUri = redirectUriFor(ctx.config, req.protocol === 'https', req.host);
+  return { redirectUri, mode: redirectUri.startsWith('https://') ? 'direct' : 'paste' };
+}
+
+export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): void {
+  const s = ctx.services;
+  const { db, secrets, settings } = s;
+  const { requireUser } = ctx.guards;
+  const spotifyConnected = () => secrets.get('spotify.refreshToken') !== null;
+
+  app.get('/api/connections', { preHandler: requireUser }, async (req) => {
+    const pco = { connected: s.pcoConnected(), orgName: null as string | null, needsReconnect: false };
+    // Stored but undecryptable (secret.key changed or lost): ask for the credentials again.
+    if (!pco.connected && (secrets.has('pco.appId') || secrets.has('pco.secret'))) pco.needsReconnect = true;
+    if (pco.connected) {
+      try {
+        pco.orgName = (await s.pco().getOrganization()).name;
+      } catch (e) {
+        if (e instanceof PcoAuthError) pco.needsReconnect = true;
+        else req.log.warn({ err: e }, 'Planning Center status probe failed');
+      }
+    }
+    const spotify = {
+      appConfigured: secrets.get('spotify.clientId') !== null,
+      connected: spotifyConnected(),
+      displayName: null as string | null,
+      needsReconnect: false,
+      // Spotify no longer reports the account's product; the UI shows a static Premium note.
+      premiumRequired: PREMIUM_REQUIRED,
+      // What to register in the Spotify developer dashboard (the same value the start route uses).
+      ...spotifyRedirect(ctx, req),
+    };
+    // Stored but undecryptable refresh token (secret.key changed or lost): sign in again.
+    spotify.needsReconnect ||= !spotify.connected && secrets.has('spotify.refreshToken');
+    if (spotify.connected) {
+      try {
+        spotify.displayName = (await s.spotify.me()).displayName;
+      } catch (e) {
+        if (e instanceof SpotifyAuthBrokenError) spotify.needsReconnect = true;
+        else req.log.warn({ err: e }, 'Spotify status probe failed');
+      }
+    }
+    return { pco, spotify };
+  });
+
+  app.put('/api/connections/pco', { preHandler: requireUser }, async (req) => {
+    const creds = pcoCredsSchema.parse(req.body);
+    let org: { id: string; name: string; timeZone: string };
+    try {
+      org = await s.pcoFor(creds).getOrganization(); // GET only
+    } catch (e) {
+      if (e instanceof PcoAuthError) {
+        throw new ApiError(400, 'pco_auth_failed', 'Planning Center rejected these credentials. Check the application ID and secret.');
+      }
+      if (e instanceof PcoHttpError) throw new ApiError(502, 'pco_unavailable', 'Could not reach Planning Center; try again shortly');
+      throw e;
+    }
+    secrets.set('pco.appId', creds.appId);
+    secrets.set('pco.secret', creds.secret);
+    try {
+      if (settings.get('orgTimeZone') !== org.timeZone) settings.set('orgTimeZone', org.timeZone, req.actor!);
+    } catch {
+      req.log.warn({ timeZone: org.timeZone }, 'PCO organization time zone is not a valid IANA zone; keeping the current one');
+    }
+    audit(db, {
+      actor: req.actor!,
+      action: 'connection.pco_set',
+      targetType: 'pco',
+      targetId: org.id,
+      after: { orgId: org.id, orgName: org.name, timeZone: org.timeZone },
+    });
+    return { connected: true, orgName: org.name, timeZone: settings.get('orgTimeZone') };
+  });
+
+  app.put('/api/connections/spotify/app', { preHandler: requireUser }, async (req) => {
+    const { clientId, clientSecret } = spotifyAppSchema.parse(req.body);
+    const before = secrets.get('spotify.clientId');
+    secrets.set('spotify.clientId', clientId);
+    secrets.set('spotify.clientSecret', clientSecret);
+    // Tokens belong to the old app; a different client ID means signing in again.
+    const changed = before !== null && before !== clientId;
+    if (changed) for (const k of SPOTIFY_TOKEN_KEYS) secrets.delete(k);
+    audit(db, {
+      actor: req.actor!,
+      action: 'connection.spotify_app_set',
+      targetType: 'spotify',
+      before: { clientId: before },
+      after: { clientId, tokensCleared: changed },
+    });
+    return { appConfigured: true, connected: spotifyConnected() };
+  });
+
+  app.post('/api/connections/spotify/start', { preHandler: requireUser }, async (req) => {
+    if (!secrets.get('spotify.clientId')) {
+      throw new ApiError(409, 'spotify_app_not_configured', 'Enter the Spotify app client ID first');
+    }
+    const { redirectUri, mode } = spotifyRedirect(ctx, req);
+    const { authorizeUrl } = s.spotifyAuth.startAuth(redirectUri);
+    return { authorizeUrl, redirectUri, mode };
+  });
+
+  app.post('/api/connections/spotify/complete', { preHandler: requireUser }, async (req) => {
+    const { callbackUrl } = completeSchema.parse(req.body);
+    try {
+      const { displayName } = await s.spotifyAuth.completeAuth({ callbackUrl }, req.actor!);
+      return { connected: true, displayName };
+    } catch (e) {
+      if (e instanceof SpotifyUnavailableError) throw e;
+      throw new ApiError(400, 'spotify_auth_failed', e instanceof Error ? e.message : 'Spotify sign-in failed');
+    }
+  });
+
+  // Browser redirect target for the HTTPS ("direct") flow. Public: the one-time `state` from start proves the flow.
+  app.get('/callback', async (req, reply) => {
+    const token = readSessionToken(req.headers.cookie);
+    const session = token ? getSession(db, token) : null;
+    const actor: Actor = session ? { kind: 'user', userId: session.user.id } : { kind: 'system' };
+    const url = new URL(req.url, 'http://callback.local');
+    try {
+      await s.spotifyAuth.completeAuth({ callbackUrl: url.toString() }, actor);
+      return reply.redirect('/setup', 302);
+    } catch (e) {
+      // Fixed codes only: never put provider text in the URL.
+      const code = url.searchParams.has('error') ? 'denied' : e instanceof SpotifyUnavailableError ? 'unavailable' : 'failed';
+      return reply.redirect(`/setup?spotifyError=${code}`, 302);
+    }
+  });
+
+  app.get('/api/pco/service-types', { preHandler: requireUser }, async () => s.pco().listServiceTypes());
+
+  app.get('/api/pco/service-types/:id/plans', { preHandler: requireUser }, async (req) => {
+    const { id } = z.object({ id: pcoId }).parse(req.params);
+    const q = plansQuery.parse(req.query);
+    const now = s.now();
+    const from = q.from ?? new Date(now.getTime() - DAY_MS);
+    const to = q.to ?? new Date(now.getTime() + 90 * DAY_MS);
+    if (to < from || to.getTime() - from.getTime() > MAX_PLAN_RANGE_MS) {
+      throw new ApiError(400, 'invalid_range', 'Choose a range of up to 400 days');
+    }
+    return s.pco().listPlans(id, { from, to });
+  });
+
+  app.get('/api/spotify/playlists', { preHandler: requireUser }, async () => {
+    const used = new Map(
+      db.select({ id: mappings.id, playlistId: mappings.spotifyPlaylistId }).from(mappings).all().map((m) => [m.playlistId, m.id]),
+    );
+    const own = await s.spotify.listOwnPlaylists();
+    return own.map((p) => ({ ...p, inUseByMappingId: used.get(p.id) ?? null }));
+  });
+}

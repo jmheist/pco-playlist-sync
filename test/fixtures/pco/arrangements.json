@@ -1,0 +1,6 @@
+{
+  "300": [
+    { "type": "Arrangement", "id": "400", "attributes": { "name": "Example Arrangement", "bpm": 72, "chord_chart_key": "Em", "length": 270 } }
+  ],
+  "301": []
+}

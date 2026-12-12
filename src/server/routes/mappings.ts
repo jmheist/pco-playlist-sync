@@ -1,0 +1,480 @@
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit, type Actor } from '../audit/audit.js';
+import { mappingPlanChoice, mappings, syncRunItems } from '../db/schema.js';
+import type { PcoClient } from '../pco/client.js';
+import { PcoHttpError } from '../pco/http.js';
+import { localDay } from '../planning/setlist.js';
+import { SpotifyApiError } from '../spotify/client.js';
+import { syncMapping, type MappingResult } from '../sync/runner.js';
+import type { PlanRef, PlaylistType, SyncedSong } from '../../shared/types.js';
+import { pcoId, spotifyId } from './connections.js';
+import type { RouteCtx } from './context.js';
+import { ApiError } from './errors.js';
+
+type MappingRow = typeof mappings.$inferSelect;
+
+const DEFAULT_WEEKS_BACK = 8;
+const DEFAULT_WEEKS_AHEAD = 4;
+
+const name = z.string().trim().min(1).max(100);
+const weeks = z.number().int().min(0).max(52);
+const playlistChoice = z.union([
+  z.object({ existingId: spotifyId }).strict(),
+  z.object({ create: z.object({ name: name.optional(), public: z.boolean().optional() }).strict() }).strict(),
+]);
+type PlaylistChoice = z.infer<typeof playlistChoice>;
+
+const createSchema = z
+  .object({
+    type: z.enum(['setlist', 'songbook', 'plan']),
+    serviceTypeId: pcoId,
+    planId: pcoId.optional(),
+    playlist: playlistChoice,
+    weeksBack: weeks.optional(),
+    weeksAhead: weeks.optional(),
+    confirmReplace: z.boolean().default(false),
+  })
+  .refine((b) => b.type !== 'plan' || b.planId !== undefined, { message: 'planId is required for a plan playlist', path: ['planId'] })
+  .refine((b) => b.type === 'plan' || b.planId === undefined, { message: 'planId is only for plan playlists', path: ['planId'] });
+
+const patchSchema = z
+  .object({
+    name: name.optional(),
+    enabled: z.boolean().optional(),
+    public: z.boolean().optional(),
+    weeksBack: weeks.optional(),
+    weeksAhead: weeks.optional(),
+    playlist: playlistChoice.optional(),
+    confirmReplace: z.boolean().default(false),
+  })
+  .strict();
+
+const idParams = z.object({ id: z.string().min(1).max(64) });
+const pinSchema = z.object({ planId: pcoId.nullable() });
+const chooseSchema = z.object({ planId: pcoId });
+
+/** Wraps PCO 404s for IDs the caller supplied as a 400. */
+async function pcoLookup<T>(fn: () => Promise<T>, code: string, message: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof PcoHttpError && e.status === 404) throw new ApiError(400, code, message);
+    throw e;
+  }
+}
+
+/** Per-request cache of live PCO names (service types once, plans once each). Failures give null. */
+function nameCache(pco: PcoClient | null) {
+  let types: Promise<Map<string, string> | null> | null = null;
+  const plans = new Map<string, Promise<string | null>>();
+  return {
+    async serviceType(id: string | null): Promise<string | null> {
+      if (!pco || !id) return null;
+      types ??= pco
+        .listServiceTypes()
+        .then((ts) => new Map(ts.map((t) => [t.id, t.name])))
+        .catch(() => null);
+      return (await types)?.get(id) ?? null;
+    },
+    plan(serviceTypeId: string | null, planId: string | null): Promise<string | null> {
+      if (!pco || !serviceTypeId || !planId) return Promise.resolve(null);
+      const key = `${serviceTypeId}/${planId}`;
+      let p = plans.get(key);
+      if (!p) {
+        p = pco
+          .getPlan(serviceTypeId, planId)
+          .then((x) => x.title)
+          .catch(() => null);
+        plans.set(key, p);
+      }
+      return p;
+    },
+  };
+}
+
+function parseJson<T>(json: string | null): T | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** A stored song entry; rows written before songs carried their resolution have only the keys. */
+function toSynced(v: Partial<SyncedSong> & { songId: string }): SyncedSong {
+  return {
+    songId: v.songId,
+    arrangementId: v.arrangementId ?? null,
+    title: v.title ?? null,
+    author: v.author ?? null,
+    trackId: v.trackId ?? null,
+    source: v.source ?? null,
+    reviewReason: v.reviewReason ?? null,
+    track: v.track ?? null,
+  };
+}
+
+export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void {
+  const s = ctx.services;
+  const { db } = s;
+  const { requireUser } = ctx.guards;
+
+  const getRow = (id: string): MappingRow => {
+    const m = db.select().from(mappings).where(eq(mappings.id, id)).get();
+    if (!m) throw new ApiError(404, 'not_found', 'Mapping not found');
+    return m;
+  };
+
+  async function view(m: MappingRow, names: ReturnType<typeof nameCache>) {
+    return {
+      id: m.id,
+      type: m.type,
+      name: m.name,
+      serviceTypeId: m.serviceTypeId,
+      serviceTypeName: await names.serviceType(m.serviceTypeId),
+      planId: m.planId,
+      planTitle: m.type === 'plan' ? await names.plan(m.serviceTypeId, m.planId) : null,
+      spotifyPlaylistId: m.spotifyPlaylistId,
+      public: m.isPublic,
+      enabled: m.enabled,
+      pinnedPlanId: m.pinnedPlanId,
+      currentPlanId: m.currentPlanId,
+      weeksBack: m.windowWeeksBack,
+      weeksAhead: m.windowWeeksAhead,
+      state: m.state,
+      attentionReason: m.attentionReason,
+      lastSyncedAt: m.lastSyncedAt,
+      trackCount: m.lastTrackCount,
+      // As the last sync decided them (see the runner); null unless the attention reason uses them.
+      attentionPlan: parseJson<PlanRef>(m.attentionPlanJson),
+      candidatePlans: parseJson<PlanRef[]>(m.candidatePlansJson),
+      createdAt: m.createdAt,
+      updatedAt: m.updatedAt,
+    };
+  }
+
+  const liveNames = () => nameCache(s.pcoConnected() ? s.pco() : null);
+
+  /** Syncs one mapping now. Sync failures (Spotify down, etc.) come back as an error result, never as a failed request. */
+  async function syncNow(id: string, actor: Actor): Promise<MappingResult> {
+    try {
+      return await syncMapping(s.syncCtx(), id, 'manual', actor);
+    } catch (e) {
+      const m = getRow(id);
+      return {
+        mappingId: id,
+        name: m.name,
+        result: 'error',
+        state: m.state,
+        attentionReason: m.attentionReason,
+        added: [],
+        removed: [],
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }
+
+  /**
+   * Resolves the playlist for a create or swap. Existing: must be the account's own, unused by another mapping,
+   * and confirmed if it has tracks. Create: makes it on Spotify now.
+   */
+  async function resolvePlaylist(
+    choice: PlaylistChoice,
+    confirmReplace: boolean,
+    defaultName: string,
+    selfId: string | null,
+  ): Promise<{ id: string; name: string; public: boolean }> {
+    if ('existingId' in choice) {
+      const used = db.select().from(mappings).where(eq(mappings.spotifyPlaylistId, choice.existingId)).get();
+      if (used && used.id !== selfId) {
+        throw new ApiError(409, 'playlist_in_use', 'That playlist is already used by another mapping', { mappingId: used.id });
+      }
+      const own = (await s.spotify.listOwnPlaylists()).find((p) => p.id === choice.existingId);
+      if (!own) throw new ApiError(400, 'playlist_not_owned', 'Pick one of the connected account’s own playlists');
+      if (own.trackCount > 0 && !confirmReplace) {
+        throw new ApiError(400, 'confirm_replace_required', 'This playlist has tracks that will be replaced', {
+          trackCount: own.trackCount,
+        });
+      }
+      return { id: own.id, name: own.name, public: own.public };
+    }
+    const nm = choice.create.name ?? defaultName;
+    const isPublic = choice.create.public ?? false; // new playlists are private by default
+    const { id } = await s.spotify.createPlaylist(nm, isPublic);
+    return { id, name: nm, public: isPublic };
+  }
+
+  /** Runs the write; a lost race on the playlist's unique index becomes the same 409 as the pre-check. */
+  function writeOrConflict(playlistId: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      if (/UNIQUE constraint failed: mappings\.spotify_playlist_id/.test(String(e))) {
+        const used = db.select({ id: mappings.id }).from(mappings).where(eq(mappings.spotifyPlaylistId, playlistId)).get();
+        throw new ApiError(409, 'playlist_in_use', 'That playlist is already used by another mapping', { mappingId: used?.id ?? null });
+      }
+      throw e;
+    }
+  }
+
+  app.get('/api/mappings', { preHandler: requireUser }, async () => {
+    const names = liveNames();
+    const rows = db.select().from(mappings).orderBy(mappings.createdAt, mappings.id).all();
+    return Promise.all(rows.map((m) => view(m, names)));
+  });
+
+  app.get('/api/mappings/:id', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    return view(getRow(id), liveNames());
+  });
+
+  // The playlist's songs as the latest sync resolved them ("Change match" opens the review screen for one).
+  // Database only: what the runner recorded, no PCO or Spotify calls. Repeats (reprises) are listed once.
+  app.get('/api/mappings/:id/songs', { preHandler: requireUser }, async (req): Promise<{ songs: SyncedSong[] }> => {
+    const { id } = idParams.parse(req.params);
+    getRow(id);
+    const latest = db
+      .select({ songsJson: syncRunItems.songsJson })
+      .from(syncRunItems)
+      .where(and(eq(syncRunItems.mappingId, id), isNotNull(syncRunItems.songsJson)))
+      .orderBy(desc(syncRunItems.startedAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+    const all = parseJson<unknown>(latest?.songsJson ?? null);
+    if (!Array.isArray(all)) return { songs: [] };
+    const seen = new Set<string>();
+    const songs: SyncedSong[] = [];
+    for (const raw of all as (Partial<SyncedSong> & { songId: string })[]) {
+      if (!raw || typeof raw.songId !== 'string') continue;
+      const key = `${raw.songId}:${raw.arrangementId ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      songs.push(toSynced(raw));
+    }
+    return { songs };
+  });
+
+  app.post('/api/mappings', { preHandler: requireUser }, async (req, reply) => {
+    const b = createSchema.parse(req.body);
+    const pco = s.pco();
+    const types = await pco.listServiceTypes();
+    const st = types.find((t) => t.id === b.serviceTypeId);
+    if (!st) throw new ApiError(400, 'unknown_service_type', 'That service type was not found in Planning Center');
+
+    let defaultName: string;
+    if (b.type === 'plan') {
+      const plan = await pcoLookup(() => pco.getPlan(st.id, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
+      defaultName = plan.title ?? `${st.name} – ${localDay(plan.firstTimeStart, s.settings.get('orgTimeZone'))}`;
+    } else {
+      defaultName = `${st.name} – ${b.type === 'setlist' ? 'Setlist' : 'Songbook'}`;
+    }
+
+    const playlist = await resolvePlaylist(b.playlist, b.confirmReplace, defaultName, null);
+    const now = s.now();
+    const row = {
+      id: crypto.randomUUID(),
+      type: b.type as PlaylistType,
+      name: playlist.name,
+      serviceTypeId: st.id,
+      planId: b.type === 'plan' ? b.planId! : null,
+      spotifyPlaylistId: playlist.id,
+      isPublic: playlist.public,
+      windowWeeksBack: b.weeksBack ?? DEFAULT_WEEKS_BACK,
+      windowWeeksAhead: b.weeksAhead ?? DEFAULT_WEEKS_AHEAD,
+      createdAt: now,
+      updatedAt: now,
+    };
+    writeOrConflict(row.spotifyPlaylistId, () => db.insert(mappings).values(row).run());
+    audit(db, {
+      actor: req.actor!,
+      action: 'mapping.created',
+      targetType: 'mapping',
+      targetId: row.id,
+      after: {
+        type: row.type,
+        name: row.name,
+        serviceTypeId: row.serviceTypeId,
+        planId: row.planId,
+        spotifyPlaylistId: row.spotifyPlaylistId,
+        public: row.isPublic,
+        createdPlaylist: 'create' in b.playlist,
+        weeksBack: row.windowWeeksBack,
+        weeksAhead: row.windowWeeksAhead,
+      },
+    });
+    const sync = await syncNow(row.id, req.actor!);
+    return reply.code(201).send({ mapping: await view(getRow(row.id), liveNames()), sync });
+  });
+
+  app.patch('/api/mappings/:id', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const b = patchSchema.parse(req.body);
+    const m = getRow(id);
+    const changes: Partial<typeof mappings.$inferInsert> = {};
+
+    let playlistId = m.spotifyPlaylistId;
+    if (b.playlist && !('existingId' in b.playlist && b.playlist.existingId === m.spotifyPlaylistId)) {
+      // Swap: the old Spotify playlist is left untouched.
+      const p = await resolvePlaylist(b.playlist, b.confirmReplace, b.name ?? m.name, m.id);
+      if (p.id !== m.spotifyPlaylistId) {
+        playlistId = p.id;
+        changes.spotifyPlaylistId = p.id;
+        changes.name = p.name;
+        changes.isPublic = p.public;
+        if (m.attentionReason === 'playlist_missing') Object.assign(changes, { state: 'ok', attentionReason: null });
+      }
+    }
+
+    const details: { name?: string; public?: boolean } = {};
+    if (b.name !== undefined && b.name !== (changes.name ?? m.name)) details.name = b.name;
+    if (b.public !== undefined && b.public !== (changes.isPublic ?? m.isPublic)) details.public = b.public;
+    if (Object.keys(details).length) {
+      try {
+        await s.spotify.updatePlaylistDetails(playlistId, details);
+      } catch (e) {
+        if (e instanceof SpotifyApiError && e.status === 404) {
+          throw new ApiError(409, 'playlist_missing', 'The Spotify playlist no longer exists; recreate it or pick another');
+        }
+        throw e;
+      }
+      if (details.name !== undefined) changes.name = details.name;
+      if (details.public !== undefined) changes.isPublic = details.public;
+    }
+    if (b.enabled !== undefined && b.enabled !== m.enabled) changes.enabled = b.enabled;
+    if (b.weeksBack !== undefined && b.weeksBack !== m.windowWeeksBack) changes.windowWeeksBack = b.weeksBack;
+    if (b.weeksAhead !== undefined && b.weeksAhead !== m.windowWeeksAhead) changes.windowWeeksAhead = b.weeksAhead;
+
+    const keys = Object.keys(changes) as (keyof typeof changes)[];
+    if (!keys.length) return { mapping: await view(m, liveNames()), sync: null };
+
+    writeOrConflict(playlistId, () =>
+      db
+        .update(mappings)
+        .set({ ...changes, updatedAt: s.now() })
+        .where(eq(mappings.id, id))
+        .run(),
+    );
+    audit(db, {
+      actor: req.actor!,
+      action: 'mapping.updated',
+      targetType: 'mapping',
+      targetId: id,
+      before: Object.fromEntries(keys.map((k) => [k, m[k as keyof MappingRow]])),
+      after: changes,
+    });
+    const resync =
+      changes.spotifyPlaylistId !== undefined ||
+      changes.windowWeeksBack !== undefined ||
+      changes.windowWeeksAhead !== undefined ||
+      changes.enabled === true;
+    const sync = resync ? await syncNow(id, req.actor!) : null;
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+
+  app.delete('/api/mappings/:id', { preHandler: requireUser }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const m = getRow(id);
+    db.delete(mappings).where(eq(mappings.id, id)).run(); // the Spotify playlist is left as it is
+    audit(db, {
+      actor: req.actor!,
+      action: 'mapping.deleted',
+      targetType: 'mapping',
+      targetId: id,
+      before: { type: m.type, name: m.name, serviceTypeId: m.serviceTypeId, planId: m.planId, spotifyPlaylistId: m.spotifyPlaylistId },
+    });
+    return reply.code(204).send();
+  });
+
+  app.post('/api/mappings/:id/recreate-playlist', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const m = getRow(id);
+    if (m.attentionReason !== 'playlist_missing') {
+      throw new ApiError(409, 'playlist_not_missing', 'Only a mapping whose playlist is missing can recreate it');
+    }
+    const { id: newId } = await s.spotify.createPlaylist(m.name, m.isPublic);
+    db.update(mappings)
+      .set({ spotifyPlaylistId: newId, state: 'ok', attentionReason: null, updatedAt: s.now() })
+      .where(eq(mappings.id, id))
+      .run();
+    audit(db, {
+      actor: req.actor!,
+      action: 'mapping.updated',
+      targetType: 'mapping',
+      targetId: id,
+      before: { spotifyPlaylistId: m.spotifyPlaylistId },
+      after: { spotifyPlaylistId: newId, recreated: true },
+    });
+    const sync = await syncNow(id, req.actor!);
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+
+  /** A setlist's plan, checked against PCO and still to come. */
+  async function futureSetlistPlan(m: MappingRow, planId: string) {
+    if (m.type !== 'setlist' || !m.serviceTypeId) throw new ApiError(400, 'not_a_setlist', 'Only setlists can be pinned or choose a plan');
+    const st = m.serviceTypeId;
+    const plan = await pcoLookup(() => s.pco().getPlan(st, planId), 'unknown_plan', 'That plan was not found in Planning Center');
+    if (plan.lastTimeEnd.getTime() <= s.now().getTime()) throw new ApiError(400, 'plan_ended', 'That plan has already ended');
+    return plan;
+  }
+
+  app.post('/api/mappings/:id/pin', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { planId } = pinSchema.parse(req.body);
+    const m = getRow(id);
+    if (m.type !== 'setlist') throw new ApiError(400, 'not_a_setlist', 'Only setlists can be pinned');
+    if (planId !== null) await futureSetlistPlan(m, planId);
+    db.update(mappings).set({ pinnedPlanId: planId, updatedAt: s.now() }).where(eq(mappings.id, id)).run();
+    audit(db, {
+      actor: req.actor!,
+      action: 'mapping.pinned',
+      targetType: 'mapping',
+      targetId: id,
+      before: { pinnedPlanId: m.pinnedPlanId },
+      after: { pinnedPlanId: planId },
+    });
+    const sync = await syncNow(id, req.actor!);
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+
+  app.post('/api/mappings/:id/choose-plan', { preHandler: requireUser }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { planId } = chooseSchema.parse(req.body);
+    const m = getRow(id);
+    if (m.type !== 'setlist') throw new ApiError(400, 'not_a_setlist', 'Only setlists can choose a plan');
+    // Only one of the same-day plans the last sync offered (it decided which plans clash, in the org time zone).
+    const candidates = parseJson<PlanRef[]>(m.candidatePlansJson) ?? [];
+    if (!candidates.some((c) => c.id === planId)) {
+      throw new ApiError(400, 'not_a_candidate', 'Choose one of the plans offered for this setlist');
+    }
+    const plan = await futureSetlistPlan(m, planId);
+    const planDate = localDay(plan.firstTimeStart, s.settings.get('orgTimeZone'));
+    const actor = req.actor!;
+    const chosenBy = actor.kind === 'user' ? actor.userId : null;
+    const before = db
+      .select()
+      .from(mappingPlanChoice)
+      .where(eq(mappingPlanChoice.mappingId, id))
+      .all()
+      .find((c) => c.planDate === planDate);
+    db.insert(mappingPlanChoice)
+      .values({ mappingId: id, planDate, chosenPlanId: planId, chosenBy, createdAt: s.now() })
+      .onConflictDoUpdate({
+        target: [mappingPlanChoice.mappingId, mappingPlanChoice.planDate],
+        set: { chosenPlanId: planId, chosenBy, createdAt: s.now() },
+      })
+      .run();
+    audit(db, {
+      actor,
+      action: 'mapping.plan_chosen',
+      targetType: 'mapping',
+      targetId: id,
+      before: before ? { planDate, chosenPlanId: before.chosenPlanId } : null,
+      after: { planDate, chosenPlanId: planId },
+    });
+    const sync = await syncNow(id, actor);
+    return { mapping: await view(getRow(id), liveNames()), sync };
+  });
+}
