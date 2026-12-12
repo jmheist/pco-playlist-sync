@@ -234,8 +234,12 @@ function PcoStep({ conns, onDone }: { conns: Connections | undefined; onDone: ()
       )}
       {conns?.pco.needsReconnect && <p className="warn">The saved Planning Center credentials no longer work. Enter them again.</p>}
       <p>
-        In Planning Center’s developer area (API, then Personal Access Tokens), create a token and paste its application ID
-        and secret here. The app only ever reads from Planning Center.
+        Open{' '}
+        <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" rel="noopener noreferrer">
+          Planning Center’s developer page
+        </a>
+        , create a token under <strong>Personal Access Tokens</strong> (keep the default versions), and paste its
+        application ID and secret here. The app only ever reads from Planning Center.
       </p>
       <div className="field">
         <label htmlFor="pco-app">Application ID</label>

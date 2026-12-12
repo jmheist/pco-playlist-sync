@@ -191,4 +191,13 @@ describe('Setup wizard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Planning Center didn’t accept/);
     expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ appId: 'app', secret: 'sec' });
   });
+
+  it('links straight to Planning Center’s token page, in a new tab', async () => {
+    mockApi({ 'GET /api/setup/status': status({}), 'GET /api/auth/me': me, 'GET /api/connections': connections(false) });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const link = await screen.findByRole('link', { name: 'Planning Center’s developer page' });
+    expect(link).toHaveAttribute('href', 'https://api.planningcenteronline.com/oauth/applications');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
 });
