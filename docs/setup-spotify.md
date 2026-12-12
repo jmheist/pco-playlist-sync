@@ -16,7 +16,7 @@ PCO Playlist Sync writes to Spotify through a small developer app that you creat
 4. In **Redirect URIs**, add the address below that fits how you reach the app. You can add both.
    - Plain HTTP (most home and church LAN installs): `http://127.0.0.1:8888/callback`
    - HTTPS (your own reverse proxy, or the built-in self-signed certificate): `https://<PUBLIC_URL host>/callback`, for example `https://playlists.example.org/callback`. It must match `PUBLIC_URL` in your `.env`, plus `/callback`.
-5. Under **Which API/SDKs are you planning to use?** choose **Web API**.
+5. The **Website** field is optional; leave it blank. If the form asks **Which API/SDKs are you planning to use?**, choose **Web API** (newer versions of the form don't ask).
 6. Accept Spotify's terms and save.
 7. Open your new app's **Settings** page on the Spotify dashboard and copy the **Client ID**. Choose **View client secret** and copy the **Client secret**.
 
