@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Installs PCO Playlist Sync with Docker Desktop or OrbStack on a Mac. Never uses sudo.
-# Usage: install-mac.sh [--dir <folder>] [--port <port>]
+# Usage: install-mac.sh [--dir <folder>] [--port <port>] [--version <tag>]
+#   --version  image tag to run: latest (default), beta, or a version such as 0.1.0. PPS_VERSION sets it too.
 set -euo pipefail
 
 DIR="${HOME}/pco-playlist-sync"
 PORT="8888"
 OWNER="${PPS_OWNER:-jmheist}"
+VERSION="${PPS_VERSION:-latest}"
 
 die() {
   printf 'Error: %s\n' "$*" >&2
@@ -24,8 +26,13 @@ while [ "$#" -gt 0 ]; do
       PORT="$2"
       shift 2
       ;;
+    --version)
+      [ "$#" -ge 2 ] || die "--version needs a tag (latest, beta or a version such as 0.1.0)"
+      VERSION="$2"
+      shift 2
+      ;;
     -h | --help)
-      printf 'Usage: %s [--dir <folder>] [--port <port>]\n' "$0"
+      printf 'Usage: %s [--dir <folder>] [--port <port>] [--version <tag>]\n' "$0"
       exit 0
       ;;
     *) die "Unknown option: $1" ;;
@@ -36,6 +43,9 @@ case "$PORT" in
   '' | *[!0-9]*) die "Port must be a number" ;;
 esac
 { [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } || die "Port must be between 1 and 65535"
+case "$VERSION" in
+  '' | *[!A-Za-z0-9._-]*) die "Version must be a tag such as latest, beta or 0.1.0" ;;
+esac
 
 command -v docker >/dev/null 2>&1 || die "Docker was not found. Install OrbStack (https://orbstack.dev) or Docker Desktop, start it, then run this again."
 docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start OrbStack or Docker Desktop and run this again."
@@ -82,7 +92,7 @@ services:
     stop_grace_period: 2m
 COMPOSE
   {
-    printf 'PPS_VERSION=latest\n'
+    printf 'PPS_VERSION=%s\n' "$VERSION"
     printf 'PPS_OWNER=%s\n' "$OWNER"
     printf 'PPS_PORT=%s\n' "$PORT"
     # The Spotify redirect URI and invite links must match the address you open.
@@ -99,9 +109,30 @@ if [ "$ALREADY" -eq 1 ] && [ -f "${DIR}/.env" ]; then
     printf 'To change the port, edit PPS_PORT (and PUBLIC_URL, if set) in %s/.env and run: docker compose up -d\n' "$DIR"
   fi
   [ -z "$EXISTING_PORT" ] || PORT="$EXISTING_PORT"
+  EXISTING_VERSION="$(sed -n 's/^PPS_VERSION=//p' "${DIR}/.env" | tail -n 1)"
+  if [ -n "$EXISTING_VERSION" ] && [ "$EXISTING_VERSION" != "$VERSION" ]; then
+    printf 'Note: this install already uses version %s, so version %s was ignored.\n' "$EXISTING_VERSION" "$VERSION"
+    printf 'To change it, edit PPS_VERSION in %s/.env and run: docker compose pull && docker compose up -d\n' "$DIR"
+  fi
+  [ -z "$EXISTING_VERSION" ] || VERSION="$EXISTING_VERSION"
 fi
 
 cd "$DIR"
+if ! docker compose pull; then
+  printf '\nCould not download ghcr.io/%s/pco-playlist-sync:%s.\n' "$OWNER" "$VERSION" >&2
+  if [ "$ALREADY" -eq 0 ]; then
+    # Undo only what this run wrote, so running again with another --version starts fresh.
+    rm -f "${DIR}/compose.yaml" "${DIR}/.env"
+    rmdir "${DIR}/data" "$DIR" 2>/dev/null || true
+    printf 'Nothing was installed.\n' >&2
+    if [ "$VERSION" = "latest" ]; then
+      printf 'If there is no stable release yet, run the installer again with --version beta.\n' >&2
+    fi
+  else
+    printf 'To use another version, set PPS_VERSION in %s/.env, then: cd %s && docker compose up -d\n' "$DIR" "$DIR" >&2
+  fi
+  exit 1
+fi
 docker compose up -d
 
 URL="http://127.0.0.1:${PORT}"

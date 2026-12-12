@@ -3,6 +3,8 @@
 # official apt repository, and starts PCO Playlist Sync. Run as root on the Proxmox host.
 # Nothing existing is modified or removed: it refuses if the container ID is already used.
 #
+# Usage: install-proxmox.sh [--version <tag>]
+#   --version  image tag to run: latest (default), beta, or a version such as 0.1.0. PPS_VERSION sets it too.
 # Optional environment overrides (skip the prompts): CTID STORAGE TEMPLATE_STORAGE BRIDGE PPS_OWNER PPS_VERSION
 set -euo pipefail
 
@@ -27,6 +29,24 @@ ask() { # ask <prompt> <default> -> echoes the answer
   printf '%s' "${answer:-$2}"
 }
 
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --version)
+      [ "$#" -ge 2 ] || die "--version needs a tag (latest, beta or a version such as 0.1.0)"
+      VERSION="$2"
+      shift 2
+      ;;
+    -h | --help)
+      printf 'Usage: %s [--version <tag>]\n' "$0"
+      exit 0
+      ;;
+    *) die "Unknown option: $1" ;;
+  esac
+done
+case "$VERSION" in
+  '' | *[!A-Za-z0-9._-]*) die "Version must be a tag such as latest, beta or 0.1.0" ;;
+esac
+
 [ "$(id -u)" -eq 0 ] || die "Run this as root on the Proxmox host."
 command -v pveversion >/dev/null 2>&1 || die "This does not look like a Proxmox VE host (pveversion not found)."
 for tool in pct pveam pvesm pvesh; do
@@ -48,8 +68,9 @@ esac
 if pct status "$CTID" >/dev/null 2>&1 || [ -e "/etc/pve/lxc/${CTID}.conf" ] || [ -e "/etc/pve/qemu-server/${CTID}.conf" ]; then
   die "ID ${CTID} is already used by a container or VM. Nothing was changed; pick another ID."
 fi
-pvesm status 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$STORAGE" || die "Storage '${STORAGE}' was not found (see: pvesm status)."
-pvesm status 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$TEMPLATE_STORAGE" || die "Template storage '${TEMPLATE_STORAGE}' was not found (see: pvesm status)."
+STORAGES="$(pvesm status 2>/dev/null | awk 'NR>1 {print $1}' || true)"
+grep -qx "$STORAGE" <<<"$STORAGES" || die "Storage '${STORAGE}' was not found (see: pvesm status)."
+grep -qx "$TEMPLATE_STORAGE" <<<"$STORAGES" || die "Template storage '${TEMPLATE_STORAGE}' was not found (see: pvesm status)."
 ip link show "$BRIDGE" >/dev/null 2>&1 || die "Network bridge '${BRIDGE}' was not found."
 
 printf 'Looking for the Debian 12 template...\n'
@@ -140,7 +161,11 @@ mv /root/pps-env /opt/pco-playlist-sync/.env
 # The app runs as uid 1000 inside its container.
 chown 1000:1000 /opt/pco-playlist-sync/data
 cd /opt/pco-playlist-sync
-docker compose pull
+if ! docker compose pull; then
+  printf '\nCould not download the app image (version %s).\n' "$(sed -n 's/^PPS_VERSION=//p' .env)" >&2
+  printf 'If there is no stable release yet, run the installer again with --version beta.\n' >&2
+  exit 1
+fi
 docker compose up -d
 SETUP
 
