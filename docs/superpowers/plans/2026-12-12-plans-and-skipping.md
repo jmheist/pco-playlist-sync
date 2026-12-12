@@ -373,3 +373,43 @@ one at a time or by words in the title (per playlist and for every playlist).
 - [ ] **Step 4:** Commit: `docs: Plans playlists and skipping plans`.
 - [ ] **Step 5:** Push the branch and open a PR into `dev` that ends with the Claude Code attribution line. Watch CI,
   then **ask Jacob before merging**.
+
+### Task 9: Install and setup docs a non-technical worship leader can follow
+
+Added at Jacob's request on 2026-12-12. Docs only, in the same pull request.
+
+**Audience:** a worship leader who isn't comfortable with computers. Plain words. One action per numbered step, saying
+what they'll see. No unexplained jargon: say "Terminal (an app already on your Mac, in Applications → Utilities)",
+and don't assume they know what Docker is.
+
+**Files:**
+- Modify: `README.md` (What you need, Quick start), `docs/install-mac.md`, `docs/setup-pco.md`, `docs/setup-spotify.md`
+- Modify only if they read the same way: `docs/upgrade-rollback.md` (the update command section)
+
+**Required changes:**
+- **Docker link:** in README and `docs/install-mac.md`, link Docker Desktop (`https://www.docker.com/products/docker-desktop/`)
+  wherever OrbStack is linked. Say which to pick: either works; OrbStack is lighter, and Docker Desktop is the
+  better-known one.
+- **Which Mac:**
+  - State plainly that the app should run on a Mac that is normally on and connected, such as an office Mac or a Mac
+    mini at church, because playlists only update while it's running.
+  - Give the steps to stop it sleeping: System Settings → Energy (or Battery → Options on a laptop) → turn on
+    "Prevent automatic sleeping when the display is off".
+  - Say that the Docker app must be set to open at login, and how.
+- **Mac install section:**
+  - Rewrite as a numbered beginner path: install Docker, open it once, open Terminal, paste the command, press Return,
+    wait for the browser to open, then follow the setup wizard.
+  - Say what success looks like at each step, and what to do if something goes wrong (a short "If something goes
+    wrong" list for: Docker not running, port already in use, the browser not opening).
+  - Move the options table and "by hand" route under a heading such as "For technical users".
+- **Proxmox:** keep it, but label it in README as the option for people who already run a home server.
+- **Setup guides** (`setup-pco.md`, `setup-spotify.md`): check that each step is plain and says what to click and what
+  you'll see. Fix wording only where it would trip up a non-technical reader. The steps were rewritten recently, so
+  keep them accurate to the current screens.
+- **Accuracy:** keep every command exactly as it is in the current docs (including the pre-0.1.0 beta command). Don't
+  invent screens, buttons or menu names you can't verify. Where unsure, describe them generically.
+
+- [ ] **Step 1:** Rewrite the docs as above.
+- [ ] **Step 2:** Run `npm run lint`. If it covers markdown, check that links resolve, and that every command block is
+  identical to the one before.
+- [ ] **Step 3:** Commit: `docs: install and setup a non-technical person can follow`.
