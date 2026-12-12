@@ -46,9 +46,14 @@ export function logoFor(entry: ThemeEntry, bg: Hex): string | null {
   return (dark ? (logos.dark ?? logos.light) : (logos.light ?? logos.dark)) || null;
 }
 
+/** True when the theme's logo already spells out its name (the bundled lockups), so the name needn't be drawn twice. */
+export function logoCarriesName(entry: ThemeEntry | null): boolean {
+  return !!entry && entry.builtIn && !!BUILTIN_LOGOS[entry.id];
+}
+
 export function BrandLogo({ entry, bg }: { entry: ThemeEntry | null; bg: Hex }) {
   const src = entry ? logoFor(entry, bg) : null;
-  return src ? <img className="brand-logo" src={src} alt="" /> : <AppMark />;
+  return src ? <img className={logoCarriesName(entry) ? 'brand-logo brand-logo-lockup' : 'brand-logo'} src={src} alt="" /> : <AppMark />;
 }
 
 /** The name shown beside the logo: the app's own for Default, otherwise the theme's. */

@@ -427,6 +427,10 @@ button:disabled {
   max-width: 9rem;
   object-fit: contain;
 }
+.brand-logo-lockup {
+  height: 2rem;
+  max-width: 12rem;
+}
 .brand-lockup {
   display: flex;
   align-items: center;
