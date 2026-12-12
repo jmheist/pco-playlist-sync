@@ -55,6 +55,12 @@ The screenshots use made-up demo data.
 
 More detail, including options and doing it by hand: [docs/install-mac.md](docs/install-mac.md).
 
+> **Before the first stable release (0.1.0)** the command above returns a 404, because only betas exist so far. Install the beta instead:
+>
+> ```sh
+> curl -fsSL https://raw.githubusercontent.com/jmheist/pco-playlist-sync/dev/scripts/install-mac.sh | bash -s -- --version beta
+> ```
+
 ### Proxmox
 
 On the Proxmox host, as root:
@@ -62,6 +68,8 @@ On the Proxmox host, as root:
 ```sh
 curl -fsSL https://github.com/jmheist/pco-playlist-sync/releases/latest/download/install-proxmox.sh | bash
 ```
+
+Before the first stable release (0.1.0), use the beta instead: `curl -fsSL https://raw.githubusercontent.com/jmheist/pco-playlist-sync/dev/scripts/install-proxmox.sh | bash -s -- --version beta`.
 
 It creates a small Debian container, installs Docker in it and starts the app. It asks four questions and offers a default for each. See [docs/install-proxmox.md](docs/install-proxmox.md). If you already have a Linux machine with Docker, that guide also shows the plain compose route.
 

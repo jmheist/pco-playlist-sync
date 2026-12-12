@@ -22,12 +22,19 @@ The installer never uses `sudo`.
 
 3. Follow the setup wizard: [Planning Center](setup-pco.md), then [Spotify](setup-spotify.md).
 
+**Before the first stable release (0.1.0)** the address above returns a 404, because only betas exist so far. Run the installer from the `dev` branch and choose the beta:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jmheist/pco-playlist-sync/dev/scripts/install-mac.sh | bash -s -- --version beta
+```
+
 Options (add them after `bash -s --` when you pipe from curl, or run the downloaded script directly):
 
 | Option | Meaning |
 |---|---|
 | `--dir <folder>` | Install into this folder instead of `~/pco-playlist-sync`. |
 | `--port <number>` | Publish the app on this port instead of 8888. The installer writes `PPS_PORT=<number>` into `.env` (you can edit that line later) and sets `PUBLIC_URL` to `http://127.0.0.1:<number>`. That only affects invite links. It does not change the Spotify redirect (see below). |
+| `--version <tag>` | Run this image tag instead of `latest`: `beta`, or a version such as `0.1.0`. The installer writes it into `.env` as `PPS_VERSION` (see [Upgrade, roll back and recover](upgrade-rollback.md)). Setting `PPS_VERSION` in the environment does the same. |
 | `--help` | Show the usage line. |
 
 For example, to install on port 9000:
@@ -36,7 +43,7 @@ For example, to install on port 9000:
 curl -fsSL https://github.com/jmheist/pco-playlist-sync/releases/latest/download/install-mac.sh | bash -s -- --port 9000
 ```
 
-If the port is already in use, the installer stops with a message before changing anything. Running the installer again on an existing install keeps your existing `compose.yaml` and `.env` and just makes sure the app is running.
+If the port is already in use, the installer stops with a message before changing anything. If the image can't be downloaded (for example `latest` before the first stable release), it stops with a message saying what to change. Running the installer again on an existing install keeps your existing `compose.yaml` and `.env`, including the version and port, and just makes sure the app is running.
 
 ## Option B: by hand
 
@@ -53,6 +60,8 @@ If the port is already in use, the installer stops with a message before changin
    PPS_OWNER=jmheist
    PPS_VERSION=latest
    ```
+
+   Before the first stable release (0.1.0), use `PPS_VERSION=beta`.
 
 4. Start the app:
 

@@ -23,7 +23,15 @@ It asks four questions. Press Enter to accept the default shown in brackets.
 | Storage holding templates | `local` | Where the Debian template is kept. |
 | Network bridge | `vmbr0` | The network the container joins (it uses DHCP). |
 
-To skip the questions, set them as variables: `CTID`, `STORAGE`, `TEMPLATE_STORAGE`, `BRIDGE`. You can also set `PPS_VERSION` to start on a specific version.
+To skip the questions, set them as variables: `CTID`, `STORAGE`, `TEMPLATE_STORAGE`, `BRIDGE`.
+
+To start on a specific image tag, add `--version <tag>` (for example `bash -s -- --version 0.1.0`), or set `PPS_VERSION`. The default is `latest`.
+
+**Before the first stable release (0.1.0)** the address above returns a 404, because only betas exist so far. Run the installer from the `dev` branch and choose the beta:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jmheist/pco-playlist-sync/dev/scripts/install-proxmox.sh | bash -s -- --version beta
+```
 
 The script then:
 
@@ -83,6 +91,8 @@ Use Proxmox's own backup (Datacenter, Backup) for the container. It covers the a
    PPS_OWNER=jmheist
    PPS_VERSION=latest
    ```
+
+   Before the first stable release (0.1.0), use `PPS_VERSION=beta`.
 
 5. Start it and open `http://<the machine's address>:8888`:
 
