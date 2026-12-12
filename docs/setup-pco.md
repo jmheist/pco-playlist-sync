@@ -9,8 +9,8 @@ PCO Playlist Sync reads your plans from Planning Center with a **Personal Access
 ## Create the token
 
 1. Sign in to Planning Center with the account you want the app to read as. That account must be able to see the service types you want to use.
-2. Open Planning Center's developer area (the **API** section, then **Personal Access Tokens**). If you cannot find it, search Planning Center's help for "personal access token".
-3. Choose to create a new token. Give it a name you will recognise, such as "Playlist Sync".
+2. Open Planning Center's developer page: <https://api.planningcenteronline.com/oauth/applications>.
+3. Scroll to **Personal Access Tokens** and create a new token. Give it a name you will recognise, such as "Playlist Sync". Leave the **Versions** settings at their defaults. The app is built for the Services version **2018-11-01**, which is the default.
 4. Copy the **Application ID** and the **Secret**. Planning Center shows the secret only once, so keep the page open until you have pasted it into the app.
 
 ## Connect it in the app

@@ -9,6 +9,7 @@ import {
   PcoHttpError,
   PcoRateLimitError,
   PcoWriteRefusedError,
+  PCO_TOKEN_PAGE_URL,
 } from '../../../src/server/pco/http.js';
 
 const BASE = 'https://api.planningcenteronline.com';
@@ -21,6 +22,12 @@ afterEach(() => {
 afterAll(() => server.close());
 
 const creds = { appId: 'app-id-xyz', secret: 'sekret-abc' };
+
+describe('PCO_TOKEN_PAGE_URL', () => {
+  it('is Planning Center’s Personal Access Token page', () => {
+    expect(PCO_TOKEN_PAGE_URL).toBe('https://api.planningcenteronline.com/oauth/applications');
+  });
+});
 
 describe('createPcoHttp', () => {
   it('sends Basic auth and query params', async () => {

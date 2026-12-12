@@ -17,7 +17,7 @@ export interface SetupStatus {
   setupComplete: boolean;
 }
 export interface Connections {
-  pco: { connected: boolean; orgName: string | null; needsReconnect: boolean };
+  pco: { connected: boolean; orgName: string | null; needsReconnect: boolean; tokenPageUrl: string };
   spotify: {
     appConfigured: boolean;
     connected: boolean;

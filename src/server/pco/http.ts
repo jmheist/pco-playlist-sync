@@ -2,6 +2,8 @@
 // and it deliberately exposes only GET. Do not add write methods (see writeGuard test).
 
 export const DEFAULT_PCO_BASE_URL = 'https://api.planningcenteronline.com';
+/** Where people create a Personal Access Token. A page link for the setup wizard, never requested by the app. */
+export const PCO_TOKEN_PAGE_URL = `${DEFAULT_PCO_BASE_URL}/oauth/applications`;
 const MAX_RETRIES = 3;
 const DEFAULT_RETRY_SECONDS = 1;
 const MAX_RETRY_SECONDS = 60;
