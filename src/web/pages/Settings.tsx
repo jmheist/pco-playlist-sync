@@ -204,9 +204,23 @@ function ApiKeys() {
   };
   return (
     <>
-      <p className="muted">
-        Keys let Bitfocus Companion or a script check status and refresh playlists without signing in. Each key can do only that.
-      </p>
+      <div className="muted">
+        <p>
+          An API key lets a Stream Deck (through Bitfocus Companion) or a script work the app without signing in. With a
+          key it can:
+        </p>
+        <ul>
+          <li>see whether each playlist is up to date</li>
+          <li>refresh one playlist, or all of them</li>
+        </ul>
+        <p>
+          A key can’t change settings, users or playlists, and it can’t see the logs. Give each device its own key, so
+          you can revoke one without affecting the others.{' '}
+          <a href="https://github.com/jmheist/pco-playlist-sync/blob/dev/docs/companion-api.md" target="_blank" rel="noreferrer">
+            How to use a key
+          </a>
+        </p>
+      </div>
       {created && (
         <div className="reveal" role="status">
           <p>
