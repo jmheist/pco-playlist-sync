@@ -6,49 +6,124 @@
  */
 
 :root {
-  --paper: #f6f7f9;
+  /* Theme variables: Default light. The theme provider and the boot script overwrite these inline. */
+  --paper: #faf9f6;
   --surface: #ffffff;
-  --ink: #1c2230;
-  --muted: #5b6375;
-  --line: #d9dee7;
+  --ink: #1c1e23;
+  --muted: #5f636c;
+  --line: #e4e1da;
+  --bar: #ffffff;
+  --bar-ink: #1c1e23;
+  --bar-muted: #606265;
+  --rule: #1f6b57;
+  --rule-ink: #ffffff;
+  --kicker-ink: #1f6b57;
   --accent: #1f6b57;
+  --primary: #1f6b57;
+  --primary-ink: #ffffff;
   --accent-ink: #ffffff;
-  --accent-soft: #e3f0eb;
+  --btn-line: #cfcbc2;
+  --accent-soft: #e0e8e3;
+  --heading-font: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif;
+  --heading-style: normal;
+  --heading-weight: 600;
+  --sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --label-font: 'Inter Variable', Inter, system-ui, sans-serif;
+  --label-track: 0.14em;
+  --radius-s: 6px;
+  --radius-m: 8px;
   --gold: #a8781a;
-  --error: #b3261e;
-  --error-soft: #fbeceb;
+  --ok: #1f6b57;
+  --ok-soft: #e3f0eb;
   --warn: #8a5a00;
   --warn-soft: #fbf3e2;
-  --ok: #1f6b57;
+  --error: #b3261e;
+  --error-soft: #fbeceb;
+  --error-line: #e7b9b5;
 
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Old names, kept until the screens move to the new ones. */
+  --serif: var(--heading-font);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  --radius-s: 6px;
-  --radius-m: 10px;
   --space: 1rem;
-  --focus: 0 0 0 3px var(--paper), 0 0 0 5px var(--accent);
+  --focus: 0 0 0 3px var(--paper), 0 0 0 5px var(--rule);
 
-  color-scheme: light dark;
+  color-scheme: light;
+}
+
+:root[data-mode='dark'] {
+  --paper: #14171c;
+  --surface: #1b1f26;
+  --ink: #e8eaee;
+  --muted: #9ca3b0;
+  --line: #2c323c;
+  --bar: #1b1f26;
+  --bar-ink: #e8eaee;
+  --bar-muted: #abadb2;
+  --rule: #5fbf9f;
+  --rule-ink: #000000;
+  --kicker-ink: #5fbf9f;
+  --accent: #5fbf9f;
+  --primary: #5fbf9f;
+  --primary-ink: #0d1f19;
+  --accent-ink: #0d1f19;
+  --btn-line: #3a414d;
+  --accent-soft: #1d2b2c;
+  --heading-font: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif;
+  --heading-style: normal;
+  --heading-weight: 600;
+  --sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --label-font: 'Inter Variable', Inter, system-ui, sans-serif;
+  --label-track: 0.14em;
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --gold: #e0b252;
+  --ok: #5fbf9f;
+  --ok-soft: #1d3a31;
+  --warn: #f0c060;
+  --warn-soft: #362c17;
+  --error: #ff8a80;
+  --error-soft: #3a1f1e;
+  --error-line: #5a2b27;
+  color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #12161d;
-    --surface: #1a1f28;
-    --ink: #e7eaf0;
-    --muted: #9aa3b5;
-    --line: #2c3340;
+  :root:not([data-mode='light']) {
+    --paper: #14171c;
+    --surface: #1b1f26;
+    --ink: #e8eaee;
+    --muted: #9ca3b0;
+    --line: #2c323c;
+    --bar: #1b1f26;
+    --bar-ink: #e8eaee;
+    --bar-muted: #abadb2;
+    --rule: #5fbf9f;
+    --rule-ink: #000000;
+    --kicker-ink: #5fbf9f;
     --accent: #5fbf9f;
+    --primary: #5fbf9f;
+    --primary-ink: #0d1f19;
     --accent-ink: #0d1f19;
-    --accent-soft: #1d3a31;
+    --btn-line: #3a414d;
+    --accent-soft: #1d2b2c;
+    --heading-font: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif;
+    --heading-style: normal;
+    --heading-weight: 600;
+    --sans: 'Inter Variable', Inter, system-ui, sans-serif;
+    --label-font: 'Inter Variable', Inter, system-ui, sans-serif;
+    --label-track: 0.14em;
+    --radius-s: 6px;
+    --radius-m: 8px;
     --gold: #e0b252;
-    --error: #ff8a80;
-    --error-soft: #3a1f1e;
+    --ok: #5fbf9f;
+    --ok-soft: #1d3a31;
     --warn: #f0c060;
     --warn-soft: #362c17;
-    --ok: #5fbf9f;
+    --error: #ff8a80;
+    --error-soft: #3a1f1e;
+    --error-line: #5a2b27;
+    color-scheme: dark;
   }
 }
 

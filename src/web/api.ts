@@ -1,5 +1,7 @@
 // Typed wrappers for the app's own JSON API. Same-origin only; every write sends a JSON body.
 import type { AttentionReason, MappingState, PlanRef, PlanSong, PlaylistType, ReviewReason, SpotifyTrack, SyncedSong } from '../shared/types';
+import type { ThemeData, ThemeEntry } from '../shared/theme/model';
+export type { ThemeData, ThemeEntry };
 
 /** Dates arrive as ISO strings over JSON. */
 type Iso = string;
@@ -309,6 +311,7 @@ function query(params: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
+  theme: () => get<ThemeEntry>('/api/theme'),
   health: () => get<{ status: string; version: string }>('/api/health'),
 
   // ---- auth / invites ----

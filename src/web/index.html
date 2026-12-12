@@ -4,6 +4,31 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <script id="theme-boot">
+      // Runs before the first paint: apply the last theme this browser saw, so there is no flash of the wrong one.
+      try {
+        var root = document.documentElement;
+        var read = function (k) {
+          try {
+            return localStorage.getItem(k);
+          } catch (e) {
+            return null;
+          }
+        };
+        var pref = read('pps.colorMode');
+        var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        var mode = dark ? 'dark' : 'light';
+        root.dataset.mode = mode;
+        var cache = JSON.parse(read('pps.theme.v1') || 'null');
+        if (cache && cache.v === 1) {
+          var vars = cache.vars[mode] || {};
+          for (var k in vars) root.style.setProperty(k, vars[k]);
+          var icon = cache.favicon && cache.favicon[mode];
+          var link = document.querySelector('link[rel="icon"]');
+          if (icon && link) link.setAttribute('href', icon);
+        }
+      } catch (e) {}
+    </script>
     <title>PCO Playlist Sync</title>
     <link rel="icon" href="data:," />
   </head>
