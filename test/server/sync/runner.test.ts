@@ -334,6 +334,42 @@ describe('plan playlist', () => {
   });
 });
 
+describe('plans playlist (several plans)', () => {
+  const PLANS_JSON = JSON.stringify(['p2', 'p1']);
+  const NONE = "None of this playlist's plans are in Planning Center any more.";
+
+  it('orders plans by date, keeps repeats and names from the earliest plan', async () => {
+    addPlan('p2', SUN3, ['3', '1']);
+    addPlan('p1', SUN2, ['1', '2']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON, nameTemplate: '{plan-title}' });
+    addPlaylist('pl-pp');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('1'), uri('2'), uri('3'), uri('1')]);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'p1', name: 'Plan p1' });
+  });
+
+  it('still syncs when one plan was deleted in Planning Center', async () => {
+    addPlan('p2', SUN3, ['3']);
+    addPlan('p1', SUN2, ['1']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON });
+    addPlaylist('pl-pp');
+    pco.state.plans[ST] = pco.state.plans[ST]!.filter((p) => p.id !== 'p1');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('3')]);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'p2' });
+  });
+
+  it('needs attention and leaves the playlist alone when every plan was deleted', async () => {
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON });
+    addPlaylist('pl-pp', [uri('5')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(mapping('pp')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(items('pp')[0]!.error).toBe(NONE);
+    expect(tracksOf('pl-pp')).toEqual([uri('5')]);
+    expect(writes()).toEqual([]);
+  });
+});
+
 describe('explicit guard', () => {
   it('a stored manual match that became explicit is never written and the song is flagged', async () => {
     ensureSong('1', false);

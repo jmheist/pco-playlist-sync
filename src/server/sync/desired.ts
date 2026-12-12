@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { mappingPlanChoice, mappings } from '../db/schema.js';
 import { resolveSong, type ResolveCtx, type Resolved } from '../matching/resolve.js';
+import { planIdsOf } from '../mappings/planIds.js';
 import type { PcoClient } from '../pco/client.js';
-import { decidePlanPlaylist, type PlanPlaylistDecision } from '../planning/planPlaylist.js';
+import { PcoHttpError } from '../pco/http.js';
+import { decidePlansPlaylist, type PlanPlaylistDecision } from '../planning/planPlaylist.js';
 import { decideSetlist, localDay, type SetlistDecision } from '../planning/setlist.js';
 import { orderSongbookTracks, songbookPlans, songbookRange } from '../planning/songbook.js';
 import type { AttentionReason, PlanRef, PlanSong, PlanSummary, SpotifyTrack, SyncedSong } from '../../shared/types.js';
@@ -26,6 +28,8 @@ export type Desired =
       songs: SyncedSong[];
       /** Setlists and plan playlists: the one plan the tracks come from (fills the name's placeholders). */
       plan?: PlanRef;
+      /** Plans playlists: how many of the chosen plans no longer exist in Planning Center. */
+      missingPlanCount?: number;
     }
   | {
       keep: AttentionReason;
@@ -167,16 +171,39 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
 
 async function planPlaylist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   const st = requireServiceType(m);
-  if (!m.planId) throw new Error(`Plan mapping ${m.id} has no plan`);
-  const plan = await ctx.pco.getPlan(st, m.planId);
-  const decision = decidePlanPlaylist(plan, ctx.now());
-  const ref = planRef(plan, ctx.settings.get('orgTimeZone'));
-  if (decision.kind === 'keep_empty') return { keep: 'waiting_for_songs', waitingForPlanId: plan.id, attentionPlan: ref };
-  if (decision.kind === 'freeze') return { decision, planIds: [plan.id], tracks: [], songs: [] };
-  const { songs, resolved, tracks } = await resolvePlan(ctx, memoResolver(ctx), st, plan.id);
-  const found = present(tracks);
-  if (found.length === 0) return waitForTracks(ref, syncedAll(songs, resolved), false);
-  return { decision, planIds: [plan.id], tracks: found, songs: syncedAll(songs, resolved), plan: ref };
+  const ids = planIdsOf(m);
+  if (ids.length === 0) throw new Error(`Plan mapping ${m.id} has no plan`);
+  const fetched = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        return await ctx.pco.getPlan(st, id);
+      } catch (e) {
+        if (e instanceof PcoHttpError && e.status === 404) return null; // deleted in Planning Center
+        throw e;
+      }
+    }),
+  );
+  const plans = fetched
+    .filter((p): p is PlanSummary => p !== null)
+    .sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (plans.length === 0) throw new Error("None of this playlist's plans are in Planning Center any more.");
+  const missingPlanCount = ids.length - plans.length;
+  const planIds = plans.map((p) => p.id);
+  const first = plans[0]!;
+  const decision = decidePlansPlaylist(plans, ctx.now());
+  const ref = planRef(first, ctx.settings.get('orgTimeZone'));
+  if (decision.kind === 'keep_empty') return { keep: 'waiting_for_songs', waitingForPlanId: first.id, attentionPlan: ref };
+  if (decision.kind === 'freeze') return { decision, planIds, tracks: [], songs: [], ...(missingPlanCount ? { missingPlanCount } : {}) };
+  const resolve = memoResolver(ctx);
+  const allSongs: SyncedSong[] = [];
+  const allTracks: SpotifyTrack[] = [];
+  for (const p of plans) {
+    const r = await resolvePlan(ctx, resolve, st, p.id);
+    allSongs.push(...syncedAll(r.songs, r.resolved));
+    allTracks.push(...present(r.tracks));
+  }
+  if (allTracks.length === 0) return waitForTracks(ref, allSongs, false);
+  return { decision, planIds, tracks: allTracks, songs: allSongs, plan: ref, ...(missingPlanCount ? { missingPlanCount } : {}) };
 }
 
 async function songbook(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
