@@ -15,6 +15,7 @@ describe('settings', () => {
     expect(s.get('logRetentionDays')).toBe(365);
     expect(s.get('orgTimeZone')).toBe('UTC');
     expect(s.get('setupComplete')).toBe(false);
+    expect(s.get('skipWords')).toEqual([]);
   });
 
   it('persists values across instances', () => {

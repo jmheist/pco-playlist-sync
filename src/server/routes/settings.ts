@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { normalizeSkipWords, SkipWordsError } from '../../shared/planSkip.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../auth/apiKeys.js';
 import { listBackups } from '../backup/backup.js';
 import { SETTING_SCHEMAS, type SettingKey, type SettingsMap } from '../settings/settings.js';
@@ -16,6 +17,7 @@ const EDITABLE = [
   'logRetentionDays',
   'orgTimeZone',
   'updateChannel',
+  'skipWords',
 ] as const satisfies readonly SettingKey[];
 
 const patchSchema = z
@@ -45,10 +47,23 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: RouteCtx): voi
 
   // Validates the whole body first, then stores each changed key (each audited as settings.changed).
   app.patch('/api/settings', { preHandler: requireUser }, async (req) => {
-    const body = patchSchema.parse(req.body);
+    // Normalize skipWords first so its own errors (too many / too long) answer skip_words_invalid.
+    let raw = req.body;
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { skipWords?: unknown }).skipWords)) {
+      const words = (raw as { skipWords: unknown[] }).skipWords;
+      if (words.every((w) => typeof w === 'string')) {
+        try {
+          raw = { ...raw, skipWords: normalizeSkipWords(words as string[]) };
+        } catch (e) {
+          if (e instanceof SkipWordsError) throw new ApiError(400, e.code, e.message);
+          throw e;
+        }
+      }
+    }
+    const body = patchSchema.parse(raw);
     for (const k of EDITABLE) {
       const v = body[k];
-      if (v !== undefined && v !== settings.get(k)) settings.set(k, v as never, req.actor!);
+      if (v !== undefined && JSON.stringify(v) !== JSON.stringify(settings.get(k))) settings.set(k, v as never, req.actor!);
     }
     return current();
   });

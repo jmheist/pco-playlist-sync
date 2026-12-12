@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS = [
   'mapping.deleted',
   'mapping.pinned',
   'mapping.plan_chosen',
+  'plan.skipped',
+  'plan.unskipped',
   'match.chosen',
   'sync.run',
   'playlist.changed',

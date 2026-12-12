@@ -38,6 +38,7 @@ describe('settings', () => {
       logRetentionDays: 365,
       orgTimeZone: expect.any(String),
       updateChannel: 'stable',
+      skipWords: [],
       setupComplete: false,
     });
     expect(res.body).not.toContain('pco-secret');
@@ -66,6 +67,18 @@ describe('settings', () => {
       expect((await req('PATCH', '/api/settings', bad)).statusCode, JSON.stringify(bad)).toBe(400);
     }
     expect((await req('GET', '/api/settings')).json().syncIntervalMinutes).toBe(30); // nothing partially applied
+  });
+
+  it('PATCH skipWords normalizes the list and rejects too many', async () => {
+    expect((await req('GET', '/api/settings')).json().skipWords).toEqual([]);
+    const res = await req('PATCH', '/api/settings', { skipWords: ['  Funeral ', 'funeral'] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().skipWords).toEqual(['Funeral']);
+    const many = Array.from({ length: 21 }, (_, i) => `word${i}`);
+    const bad = await req('PATCH', '/api/settings', { skipWords: many });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('skip_words_invalid');
+    expect((await req('GET', '/api/settings')).json().skipWords).toEqual(['Funeral']);
   });
 
   it('requires a session', async () => {
