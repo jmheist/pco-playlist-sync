@@ -34,7 +34,7 @@ Spotify only allows a plain `http` redirect to `127.0.0.1`. That address means "
 
 1. On the **Spotify sign-in** step, check that the redirect address shown is listed in your Spotify app's Redirect URIs.
 2. Choose **Sign in to Spotify**, then **Open Spotify sign-in**. A new tab opens on Spotify.
-3. Choose **Agree**.
+3. Spotify shows **Allow Spotify to connect to** with your app's name and the account it will use. Check that it is the account that should own the playlists; if not, choose **Not you?** and switch. Spotify lists what the app may do (view your account data and playlists, and create and edit playlists). Choose **Agree**.
 4. Spotify sends that tab to `http://127.0.0.1:8888/callback?code=...&state=...`. The page shows an error such as "This site can't be reached". **That is normal.** Do not close the tab yet.
 5. Copy the **whole address** from the tab's address bar.
 6. Go back to the wizard tab, paste it into **Paste the address you landed on** and choose **Finish sign-in**.

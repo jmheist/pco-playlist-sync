@@ -383,8 +383,10 @@ function SpotifySignInStep({ conns, clearError, onDone }: { conns: Connections |
             <li>
               <button type="button" className="secondary" onClick={() => browser.openInNewTab(flow.authorizeUrl)}>
                 Open Spotify sign-in
-              </button>{' '}
-              and choose Agree. Spotify then sends that tab to an address that won’t load. That’s expected.
+              </button>
+              . Spotify shows <strong>Allow Spotify to connect to</strong> with your app’s name and the account it will use.
+              If that isn’t the account that should own the playlists, choose <strong>Not you?</strong> and switch. Then
+              choose <strong>Agree</strong>. Spotify sends that tab to an address that won’t load. That’s expected.
             </li>
             <li>
               Copy the whole address from that tab’s address bar and paste it here.
