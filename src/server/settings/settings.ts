@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { MAX_SKIP_WORDS } from '../../shared/planSkip.js';
-import { audit, type Actor } from '../audit/audit.js';
+import { customThemeSchema, MAX_CUSTOM_THEMES } from '../../shared/theme/schema.js';
+import { audit, type Actor, type AuditInput } from '../audit/audit.js';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema.js';
 
@@ -26,6 +27,10 @@ export const SETTING_SCHEMAS = {
   skipWords: z.array(z.string()).max(MAX_SKIP_WORDS),
   /** The Planning Center organization every mapping's IDs belong to. Set by the app, never edited directly. */
   pcoOrgId: z.string().min(1).nullable(),
+  /** The active theme: a built-in id or the id of one of customThemes. Set through the theme routes only. */
+  themeId: z.string().min(1).max(64),
+  /** Themes this app's admins made or imported. Set through the theme routes only. */
+  customThemes: z.array(customThemeSchema).max(MAX_CUSTOM_THEMES),
 };
 
 export type SettingsMap = { [K in keyof typeof SETTING_SCHEMAS]: z.infer<(typeof SETTING_SCHEMAS)[K]> };
@@ -41,11 +46,14 @@ export const SETTING_DEFAULTS: SettingsMap = {
   updateChannel: 'stable',
   skipWords: [],
   pcoOrgId: null,
+  themeId: 'default',
+  customThemes: [],
 };
 
 export interface Settings {
   get<K extends SettingKey>(k: K): SettingsMap[K];
-  set<K extends SettingKey>(k: K, v: SettingsMap[K], actor: Actor): void;
+  /** With `auditAs` the same transaction writes that audit row instead of `settings.changed`. */
+  set<K extends SettingKey>(k: K, v: SettingsMap[K], actor: Actor, auditAs?: Omit<AuditInput, 'actor'>): void;
 }
 
 export interface SettingsOptions {
@@ -86,7 +94,7 @@ export function createSettings(db: Db, opts: SettingsOptions = {}): Settings {
 
   return {
     get,
-    set(k, v, actor) {
+    set(k, v, actor, auditAs) {
       const value = SETTING_SCHEMAS[k].parse(v) as SettingsMap[typeof k];
       const valueJson = JSON.stringify(value);
       db.transaction((tx) => {
@@ -95,14 +103,12 @@ export function createSettings(db: Db, opts: SettingsOptions = {}): Settings {
           .values({ key: k, valueJson })
           .onConflictDoUpdate({ target: settings.key, set: { valueJson } })
           .run();
-        audit(tx as unknown as Db, {
-          actor,
-          action: 'settings.changed',
-          targetType: 'setting',
-          targetId: k,
-          before,
-          after: value,
-        });
+        audit(
+          tx as unknown as Db,
+          auditAs
+            ? { ...auditAs, actor }
+            : { actor, action: 'settings.changed', targetType: 'setting', targetId: k, before, after: value },
+        );
       });
       opts.onChange?.(k);
     },

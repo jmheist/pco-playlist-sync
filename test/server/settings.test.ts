@@ -116,3 +116,24 @@ describe('settings', () => {
     expect(before('matchThreshold')).toBeNull();
   });
 });
+
+describe('settings: theme keys and auditAs', () => {
+  it('defaults themeId and customThemes', () => {
+    const s = createSettings(makeTestDb().db);
+    expect(s.get('themeId')).toBe('default');
+    expect(s.get('customThemes')).toEqual([]);
+  });
+
+  it('auditAs writes that audit row instead of settings.changed', () => {
+    const { db } = makeTestDb();
+    createSettings(db).set('themeId', 'x', actor, {
+      action: 'theme.changed',
+      targetType: 'theme',
+      targetId: 'x',
+      before: { id: 'default' },
+      after: { id: 'x' },
+    });
+    expect(queryAudit(db, { action: 'theme.changed', limit: 5 }).items).toHaveLength(1);
+    expect(queryAudit(db, { action: 'settings.changed', limit: 5 }).items).toHaveLength(0);
+  });
+});

@@ -14,6 +14,7 @@ import { registerLogRoutes } from './routes/logs.js';
 import { registerMappingRoutes } from './routes/mappings.js';
 import { registerReviewRoutes } from './routes/review.js';
 import { registerBackupRoutes, registerSettingsRoutes } from './routes/settings.js';
+import { registerThemeRoutes } from './routes/theme.js';
 import { registerSetupRoutes } from './routes/setup.js';
 import { registerSyncRoutes } from './routes/sync.js';
 import { registerUserRoutes } from './routes/users.js';
@@ -87,6 +88,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerLogRoutes(app, ctx);
     registerUserRoutes(app, ctx);
     registerSettingsRoutes(app, ctx);
+    registerThemeRoutes(app, ctx);
     registerCompanionRoutes(app, ctx);
   }
   registerStaticUi(app, deps.webDir ?? null);

@@ -62,5 +62,9 @@ export const AUDIT_ACTIONS = [
   'apikey.created',
   'apikey.revoked',
   'backup.restored',
+  'theme.changed',
+  'theme.saved',
+  'theme.deleted',
+  'theme.imported',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
