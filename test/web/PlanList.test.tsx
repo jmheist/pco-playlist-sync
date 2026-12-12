@@ -55,13 +55,14 @@ describe('PlanList', () => {
     expect(within(r1).queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('shows a playlist word skip that opens the Edit form', async () => {
+  it('shows a playlist word skip as plain text, not a button or link', async () => {
     base();
-    let opened = 0;
-    renderWithProviders(<PlanList m={mapping({ skipWords: ['funeral'] })} globalWords={[]} onEdit={() => opened++} />);
+    renderWithProviders(<PlanList m={mapping({ skipWords: ['funeral'] })} globalWords={[]} />);
     const r1 = await row(/Funeral for Smith/);
-    await userEvent.click(within(r1).getByText("Skipped: title contains 'funeral' (this playlist)"));
-    expect(opened).toBe(1);
+    const tag = within(r1).getByText("Skipped: title contains 'funeral' (this playlist)");
+    expect(tag.tagName).toBe('SPAN');
+    expect(within(r1).queryByRole('button', { name: /this playlist/ })).not.toBeInTheDocument();
+    expect(within(r1).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('shows Pinned instead of Next when pinned', async () => {

@@ -12,7 +12,7 @@ const SETLIST_ROWS = 6;
 const MAX_RANGE_DAYS = 400;
 
 /** Plans of a songbook's window (weeks back to weeks ahead of now). A window past the server's range limit is fetched as a past and a future request. */
-function useWindow(m: Mapping, enabled: boolean) {
+export function useWindow(m: Mapping, enabled: boolean) {
   const today = new Date().toISOString().slice(0, 10);
   return useQuery({
     queryKey: ['plans', m.serviceTypeId, 'songbook', m.weeksBack, m.weeksAhead, today],
@@ -35,7 +35,7 @@ function useWindow(m: Mapping, enabled: boolean) {
   });
 }
 
-function useSetlistPlans(m: Mapping, enabled: boolean) {
+export function useSetlistPlans(m: Mapping, enabled: boolean) {
   return useQuery({
     queryKey: ['plans', m.serviceTypeId],
     queryFn: () => api.plans(m.serviceTypeId!),
@@ -44,7 +44,7 @@ function useSetlistPlans(m: Mapping, enabled: boolean) {
 }
 
 /** The plans a setlist or songbook looks at, and whether each is skipped; skips are made and undone here. `globalWords` is undefined until Settings have loaded: rows then show dates and titles only. */
-export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: string[] | undefined; onEdit?: () => void }) {
+export function PlanList({ m, globalWords }: { m: Mapping; globalWords: string[] | undefined }) {
   const setlist = m.type === 'setlist';
   const setlistPlans = useSetlistPlans(m, setlist);
   const windowPlans = useWindow(m, !setlist);
@@ -103,7 +103,7 @@ export function PlanList({ m, globalWords, onEdit }: { m: Mapping; globalWords: 
                     reason.scope === 'all' ? (
                       <Link to="/settings#skip-words" className="tag tag-muted">{`Skipped: title contains '${reason.word}' (all playlists)`}</Link>
                     ) : (
-                      <button type="button" className="link tag tag-muted" onClick={onEdit}>{`Skipped: title contains '${reason.word}' (this playlist)`}</button>
+                      <span className="tag tag-muted">{`Skipped: title contains '${reason.word}' (this playlist)`}</span>
                     )
                   ) : (
                     <>

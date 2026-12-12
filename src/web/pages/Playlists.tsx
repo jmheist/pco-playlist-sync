@@ -7,11 +7,13 @@ import { PageHeader } from '../components/PageHeader';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
 import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
-import { PlanList } from '../components/PlanList';
+import { PlanList, useSetlistPlans, useWindow } from '../components/PlanList';
+import { plansSummary, setlistSummary, songbookSummary } from '../planSummary';
 import { SkipWordsField } from '../components/SkipWordsField';
 import { MAX_PLAYLIST_NAME, namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
+import type { SkipInput } from '../../shared/planSkip';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
 import { sourceText, stateText, TYPE_LABELS } from '../mappingText';
 import type { FocusState } from './Review';
@@ -136,6 +138,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const stChanged = serviceTypeId !== (m.serviceTypeId ?? '');
   const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const planChanged = isPlan && !sameSet(planIds, foundIds);
+  const globalSkipWords = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: hasSkipWords });
   const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
   // Plans of the chosen service type: to pick a plan playlist's plan, and for the name's preview.
   const plans = useQuery({
@@ -279,15 +282,6 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           <p className="muted field-note">Songs from services in this window, 0 to 52 weeks each way.</p>
         </div>
       )}
-      {hasSkipWords && (
-        <SkipWordsField
-          id={`${id}-skip`}
-          label="Skip plans whose title contains"
-          help="Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."
-          value={skipWords}
-          onChange={setSkipWords}
-        />
-      )}
       {swap ? (
         <>
           <PlaylistPicker
@@ -307,6 +301,21 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
             Use a different Spotify playlist
           </button>
         </p>
+      )}
+      {hasSkipWords && (
+        <fieldset className="edit-plans">
+          <legend>Plans</legend>
+          <p className="muted small">Changes here take effect right away.</p>
+          {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
+          <PlanList m={m} globalWords={globalSkipWords.data?.skipWords} />
+          <SkipWordsField
+            id={`${id}-skip`}
+            label="Skip plans whose title contains"
+            help="Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."
+            value={skipWords}
+            onChange={setSkipWords}
+          />
+        </fieldset>
       )}
       {error && (
         <p className="error" role="alert">
@@ -399,19 +408,26 @@ export function duplicateOf(m: Mapping): MappingFormInitial {
   };
 }
 
-/** A Plans playlist's chosen plans, and how many of them Planning Center no longer has. */
-function PlansOfMapping({ m }: { m: Mapping }) {
-  const gone = m.missingPlanCount;
+/** One line on the card: what a setlist follows next, how big a songbook is, or which plans a Plans playlist has. */
+function PlanSummary({ m, globalWords }: { m: Mapping; globalWords: string[] | undefined }) {
+  const setlist = m.type === 'setlist';
+  const setlistPlans = useSetlistPlans(m, setlist && m.state !== 'frozen');
+  const windowPlans = useWindow(m, m.type === 'songbook' && m.state !== 'frozen');
+  const input: SkipInput = { skippedPlanIds: m.skippedPlanIds, playlistWords: m.skipWords, globalWords: globalWords ?? [], pinnedPlanId: m.pinnedPlanId };
+  let text = '';
+  if (m.type === 'plan') text = plansSummary(m.plans);
+  else if (globalWords !== undefined) {
+    if (setlist && setlistPlans.data) text = setlistSummary({ upcoming: upcomingPlans(setlistPlans.data).slice(0, 6), input });
+    if (m.type === 'songbook' && windowPlans.data) text = songbookSummary({ plans: windowPlans.data, input });
+  }
   return (
     <>
-      {m.plans.length > 0 && (
-        <ul className="plan-refs" aria-label={`Plans on ${m.name}`}>
-          {m.plans.map((p) => (
-            <li key={p.id}>{planRefLabel(p)}</li>
-          ))}
-        </ul>
+      {text && <p className="plan-summary">{text}</p>}
+      {m.type === 'plan' && m.missingPlanCount > 0 && (
+        <p className="muted small">
+          {m.missingPlanCount === 1 ? '1 plan is' : `${m.missingPlanCount} plans are`} no longer in Planning Center
+        </p>
       )}
-      {gone > 0 && <p className="muted small">{gone === 1 ? '1 plan is' : `${gone} plans are`} no longer in Planning Center</p>}
     </>
   );
 }
@@ -421,13 +437,9 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
   const del = useMappingMutation(() => api.deleteMapping(m.id));
   const state = stateText(m);
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: m.type !== 'plan' });
-  const editPlaylist = () => {
-    setView('edit');
-    requestAnimationFrame(() => document.getElementById(`mapping-${m.id}`)?.querySelector('.edit-mapping')?.scrollIntoView?.({ block: 'nearest' }));
-  };
   const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
   return (
-    <article className="card" id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
+    <article className={view === 'none' ? 'card' : 'card card-open'} id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
       <header className="card-head">
         <div>
           <p className="kicker">
@@ -440,10 +452,6 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
         <span className={`tag tag-${state.tone}`}>{state.label}</span>
       </header>
       <dl className="facts">
-        <div>
-          <dt>Kind</dt>
-          <dd>{TYPE_LABELS[m.type]}</dd>
-        </div>
         <div>
           <dt>From</dt>
           <dd>{sourceText(m)}</dd>
@@ -461,13 +469,11 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
           <dd>{m.trackCount === null ? 'Not synced yet' : plural(m.trackCount, 'track')}</dd>
         </div>
       </dl>
-      {m.type === 'plan' && <PlansOfMapping m={m} />}
+      <PlanSummary m={m} globalWords={settings.data?.skipWords} />
       {m.state === 'frozen' && (
         <p className="muted small">This plan is over, so the playlist no longer changes. It stays on Spotify; delete the mapping when you no longer need it.</p>
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
-      {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
-      {m.type !== 'plan' && m.state !== 'frozen' && <PlanList m={m} globalWords={settings.data?.skipWords} onEdit={editPlaylist} />}
       {del.isError && (
         <p className="error" role="alert">
           {friendlyError(del.error)}
