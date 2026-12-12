@@ -18,7 +18,7 @@ jobs:
   lint-scripts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: shellcheck
         run: shellcheck scripts/*.sh scripts/ci/*.sh
       - name: hadolint
@@ -26,7 +26,7 @@ jobs:
         with:
           dockerfile: Dockerfile
           failure-threshold: warning
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Installer compose files match compose.yaml
