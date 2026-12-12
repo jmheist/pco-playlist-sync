@@ -4,7 +4,7 @@ import { api } from '../api';
 import { resolveTheme, type ThemeEntry } from '../../shared/theme/model';
 import { cssVarsFor } from './cssVars';
 import { loadThemeFonts } from './fonts';
-import { APP_MARK_FAVICON, logoFor } from './Logo';
+import { APP_MARK_FAVICON, faviconFor } from './Logo';
 import { effectiveMode, readColorMode, writeColorMode, writeThemeCache, type ColorMode } from './storage';
 
 interface ThemeContext {
@@ -52,8 +52,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       tokens: r,
       vars: { light: cssVarsFor(r.light, entry.theme), dark: cssVarsFor(r.dark, entry.theme) },
       favicon: {
-        light: logoFor(entry, r.light.page) ?? APP_MARK_FAVICON,
-        dark: logoFor(entry, r.dark.page) ?? APP_MARK_FAVICON,
+        light: faviconFor(entry, r.light.page) ?? APP_MARK_FAVICON,
+        dark: faviconFor(entry, r.dark.page) ?? APP_MARK_FAVICON,
       },
     };
   }, [entry]);
