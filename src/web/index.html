@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <!-- A future script-src CSP will need a hash (or nonce) for this inline script. -->
     <script id="theme-boot">
       // Runs before the first paint: apply the last theme this browser saw, so there is no flash of the wrong one.
       try {
@@ -19,13 +20,22 @@
         var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         var mode = dark ? 'dark' : 'light';
         root.dataset.mode = mode;
+        // Same rules as sanitizeThemeCache in src/web/theme/storage.ts: only --* names, plain token values,
+        // and a data:image favicon. Keep the two in step.
         var cache = JSON.parse(read('pps.theme.v1') || 'null');
-        if (cache && cache.v === 1) {
-          var vars = cache.vars[mode] || {};
-          for (var k in vars) root.style.setProperty(k, vars[k]);
+        var vars = cache && cache.v === 1 && cache.vars && cache.vars[mode];
+        if (vars && typeof vars === 'object') {
+          for (var k in vars) {
+            var v = vars[k];
+            if (/^--[a-z0-9-]+$/.test(k) && typeof v === 'string' && /^[A-Za-z0-9 #.,'%-]{1,200}$/.test(v)) {
+              root.style.setProperty(k, v);
+            }
+          }
           var icon = cache.favicon && cache.favicon[mode];
           var link = document.querySelector('link[rel="icon"]');
-          if (icon && link) link.setAttribute('href', icon);
+          if (typeof icon === 'string' && /^data:image\/(png|svg\+xml|jpeg|webp|gif)[;,]/.test(icon) && link) {
+            link.setAttribute('href', icon);
+          }
         }
       } catch (e) {}
     </script>

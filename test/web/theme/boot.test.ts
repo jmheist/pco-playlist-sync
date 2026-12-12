@@ -59,4 +59,41 @@ describe('theme-boot script', () => {
     });
     expect(run).not.toThrow();
   });
+
+  describe('hostile cache', () => {
+    const put = (c: unknown) => {
+      localStorage.setItem('pps.theme.v1', JSON.stringify(c));
+      localStorage.setItem('pps.colorMode', 'light');
+    };
+    const style = () => document.documentElement.style;
+
+    it('ignores keys that are not --* names', () => {
+      put({ ...cache, vars: { ...cache.vars, light: { '--paper': '#faf9f6', 'background-image': 'red', display: 'none' } } });
+      run();
+      expect(style().getPropertyValue('--paper')).toBe('#faf9f6');
+      expect(style().getPropertyValue('background-image')).toBe('');
+      expect(style().getPropertyValue('display')).toBe('');
+    });
+
+    it('ignores hostile values', () => {
+      put({ ...cache, vars: { ...cache.vars, light: { '--paper': 'url(https://evil.test/x)', '--ink': 'red; x: y', '--line': '#fff' } } });
+      run();
+      expect(style().getPropertyValue('--paper')).toBe('');
+      expect(style().getPropertyValue('--ink')).toBe('');
+      expect(style().getPropertyValue('--line')).toBe('#fff');
+    });
+
+    it('ignores non-object vars', () => {
+      put({ ...cache, vars: { light: 'abc', dark: 'abc' } });
+      run();
+      expect(style().getPropertyValue('0')).toBe('');
+      expect(document.documentElement.dataset.mode).toBe('light');
+    });
+
+    it.each(['https://evil.test/i.png', 'javascript:alert(1)', 'data:text/html;base64,AAAA'])('ignores favicon %s', (icon) => {
+      put({ ...cache, favicon: { light: icon, dark: icon } });
+      run();
+      expect(document.querySelector('link[rel="icon"]')!.getAttribute('href')).toBe('data:,');
+    });
+  });
 });
