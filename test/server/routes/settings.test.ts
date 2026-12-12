@@ -7,9 +7,15 @@ import type { Db } from '../../../src/server/db/client.js';
 import { users } from '../../../src/server/db/schema.js';
 import type { RestartRequest } from '../../../src/server/services.js';
 import { clearUpdateCache } from '../../../src/server/updates/check.js';
+import * as runner from '../../../src/server/sync/runner.js';
 import { buildRouteTestApp, connectPco, sessionCookieOf, setupOwner, useMockServers } from '../../helpers/app.js';
 
 useMockServers();
+
+vi.mock('../../../src/server/sync/runner.js', async (orig) => {
+  const actual = await orig<typeof import('../../../src/server/sync/runner.js')>();
+  return { ...actual, syncAll: vi.fn(actual.syncAll) };
+});
 
 let app: FastifyInstance;
 let db: Db;
@@ -38,6 +44,7 @@ describe('settings', () => {
       logRetentionDays: 365,
       orgTimeZone: expect.any(String),
       updateChannel: 'stable',
+      skipWords: [],
       setupComplete: false,
     });
     expect(res.body).not.toContain('pco-secret');
@@ -66,6 +73,18 @@ describe('settings', () => {
       expect((await req('PATCH', '/api/settings', bad)).statusCode, JSON.stringify(bad)).toBe(400);
     }
     expect((await req('GET', '/api/settings')).json().syncIntervalMinutes).toBe(30); // nothing partially applied
+  });
+
+  it('PATCH skipWords normalizes the list and rejects too many', async () => {
+    expect((await req('GET', '/api/settings')).json().skipWords).toEqual([]);
+    const res = await req('PATCH', '/api/settings', { skipWords: ['  Funeral ', 'funeral'] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().skipWords).toEqual(['Funeral']);
+    const many = Array.from({ length: 21 }, (_, i) => `word${i}`);
+    const bad = await req('PATCH', '/api/settings', { skipWords: many });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('skip_words_invalid');
+    expect((await req('GET', '/api/settings')).json().skipWords).toEqual(['Funeral']);
   });
 
   it('requires a session', async () => {
@@ -173,5 +192,43 @@ describe('GET /api/updates', () => {
     expect(f).toHaveBeenCalledTimes(1);
     expect(String(f.mock.calls[0]![0])).toBe('https://api.github.com/repos/jmheist/pco-playlist-sync/releases?per_page=50');
     expect((await app.inject({ method: 'GET', url: '/api/updates' })).statusCode).toBe(401);
+  });
+});
+
+describe('skip words and background sync', () => {
+  beforeEach(async () => {
+    await connectPco(app, cookie);
+  });
+
+  it('starts a sync when skipWords change, without waiting for it, and only then', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let finished = false;
+    const syncAll = vi.mocked(runner.syncAll);
+    syncAll.mockImplementationOnce(async () => {
+      await gate;
+      finished = true;
+      return {} as never;
+    });
+    const res = await req('PATCH', '/api/settings', { skipWords: ['Rehearsal'] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().skipWords).toEqual(['Rehearsal']);
+    expect(syncAll).toHaveBeenCalledTimes(1);
+    expect(finished).toBe(false); // the response came back while the sync was still waiting
+    release();
+    await gate;
+    await new Promise((r) => setImmediate(r));
+    expect(finished).toBe(true);
+
+    syncAll.mockClear();
+    await req('PATCH', '/api/settings', { skipWords: ['Rehearsal'] }); // unchanged
+    await req('PATCH', '/api/settings', { syncIntervalMinutes: 30 });
+    expect(syncAll).not.toHaveBeenCalled();
+  });
+
+  it('logs a failing background sync instead of failing the request', async () => {
+    vi.mocked(runner.syncAll).mockImplementationOnce(() => Promise.reject(new Error('boom')));
+    const res = await req('PATCH', '/api/settings', { skipWords: ['Practice'] });
+    expect(res.statusCode).toBe(200);
   });
 });

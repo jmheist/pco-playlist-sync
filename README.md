@@ -14,11 +14,13 @@ There are three kinds of playlist:
 |---|---|
 | **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. You can pin it to one future plan. |
 | **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
-| **Plan** | One specific plan, for example Easter or a Night of Worship. It stops syncing after the plan's last service time and stays on Spotify as a keepsake. |
+| **Plans** | One or more specific plans (up to 20) of a service type, for example Easter or a series of Nights of Worship. The songs are in date order. It stops syncing after the last plan's last service time and stays on Spotify as a keepsake. |
 
 An empty plan never empties a playlist. If next week's plan has no songs yet, the playlist keeps this week's songs until songs are added.
 
-A setlist or plan playlist's name can include `{plan-title}` and `{plan-date}`. For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
+A setlist or Plans playlist's name can include `{plan-title}` and `{plan-date}` (for a Plans playlist they come from its first plan). For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
+
+Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
 
 ## Our promises
 
@@ -38,22 +40,26 @@ The screenshots use made-up demo data.
 
 ## What you need
 
-- A computer or server that stays on, running Docker (Docker Desktop or OrbStack on a Mac, or Docker on Linux).
+- **A Mac that is normally on and connected to the internet**, such as an office Mac or a Mac mini at church. The app only updates your playlists while it is running, so it should not be on a laptop that is closed or switched off all week. (A Linux machine or a home server also works, see Proxmox below.)
+- **Docker**, a free app that runs this app for you. On a Mac, use [OrbStack](https://orbstack.dev) or [Docker Desktop](https://www.docker.com/products/docker-desktop/). Either works. OrbStack is lighter, and Docker Desktop is the better-known one.
 - A Planning Center account that can see the service types you want. You create a Personal Access Token ([guide](docs/setup-pco.md)).
 - A Spotify **Premium** account to own the Spotify developer app ([guide](docs/setup-spotify.md)). Spotify requires Premium for developer apps. The app cannot check this for you, so it shows a reminder.
 
 ## Quick start
 
-### Mac (Docker Desktop or OrbStack)
+### Mac
 
-1. Install [OrbStack](https://orbstack.dev) or Docker Desktop and start it.
-2. Open Terminal and run the installer. It writes a small setup folder in `~/pco-playlist-sync`, starts the app and opens it in your browser:
+New to this? The [step-by-step Mac guide](docs/install-mac.md) walks through every click. The short version:
+
+1. Install [OrbStack](https://orbstack.dev) or [Docker Desktop](https://www.docker.com/products/docker-desktop/) (either works) and open it once.
+2. Open Terminal (an app already on your Mac, in Applications → Utilities), paste this line and press Return. It writes a small setup folder in `~/pco-playlist-sync`, starts the app and opens it in your browser:
 
    ```sh
    curl -fsSL https://github.com/jmheist/pco-playlist-sync/releases/latest/download/install-mac.sh | bash
    ```
 
 3. Follow the setup wizard in your browser. You will need your [Planning Center token](docs/setup-pco.md) and a [Spotify developer app](docs/setup-spotify.md).
+4. Keep the Mac awake and Docker opening at login, so the playlists keep updating. The [Mac guide](docs/install-mac.md#6-keep-it-running) shows how.
 
 More detail, including options and doing it by hand: [docs/install-mac.md](docs/install-mac.md).
 
@@ -63,7 +69,9 @@ More detail, including options and doing it by hand: [docs/install-mac.md](docs/
 > curl -fsSL https://raw.githubusercontent.com/jmheist/pco-playlist-sync/dev/scripts/install-mac.sh | bash -s -- --version beta
 > ```
 
-### Proxmox
+### Proxmox (for people who already run a home server)
+
+Skip this unless you already run a Proxmox server at home or at church. Most people should use the Mac steps above.
 
 On the Proxmox host, as root:
 

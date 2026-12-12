@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { MAX_SKIP_WORDS } from '../../shared/planSkip.js';
 import { audit, type Actor } from '../audit/audit.js';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema.js';
@@ -21,6 +22,8 @@ export const SETTING_SCHEMAS = {
   orgTimeZone: z.string().refine(validTimeZone, 'must be a valid IANA time zone'),
   setupComplete: z.boolean(),
   updateChannel: z.enum(['stable', 'beta']),
+  /** Plans whose title contains one of these words are skipped by every playlist. */
+  skipWords: z.array(z.string()).max(MAX_SKIP_WORDS),
   /** The Planning Center organization every mapping's IDs belong to. Set by the app, never edited directly. */
   pcoOrgId: z.string().min(1).nullable(),
 };
@@ -36,6 +39,7 @@ export const SETTING_DEFAULTS: SettingsMap = {
   orgTimeZone: 'UTC',
   setupComplete: false,
   updateChannel: 'stable',
+  skipWords: [],
   pcoOrgId: null,
 };
 

@@ -45,7 +45,7 @@ Every release keeps its database compatible with the release before it. That mea
    docker compose pull && docker compose up -d
    ```
 
-Anything you did in the newer version (playlists, matches, users, settings) is still there.
+Anything you did in the newer version (playlists, matches, users, settings) is still there. One exception in behavior: a Plans playlist (one made from several plans) follows only its first plan in the previous release, and skipped plans are ignored, until you upgrade again.
 
 ## Rolling back further
 

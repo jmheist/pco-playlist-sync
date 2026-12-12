@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Conventions: all primary keys are text (crypto.randomUUID() unless an external ID is used);
 // all timestamps are integer epoch milliseconds exposed as Date (mode 'timestamp_ms');
@@ -100,7 +100,11 @@ export const mappings = sqliteTable(
     // Name with {plan-title}/{plan-date} placeholders (setlist and plan only); null for a plain name. Migration 0002.
     nameTemplate: text('name_template'),
     serviceTypeId: text('service_type_id'), // setlist, songbook (and plan, for display)
-    planId: text('plan_id'), // plan playlists
+    planId: text('plan_id'), // plan playlists (the first of planIdsJson when that is set)
+    // string[] JSON of the plans a plan playlist follows, in order; null = just planId. Migration 0003.
+    planIdsJson: text('plan_ids_json'),
+    // string[] JSON of words that skip a plan whose title contains one (this playlist only); null = none. Migration 0003.
+    skipWordsJson: text('skip_words_json'),
     spotifyPlaylistId: text('spotify_playlist_id').notNull(),
     isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
@@ -149,6 +153,20 @@ export const mappingPlanChoice = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('mapping_plan_choice_uq').on(t.mappingId, t.planDate)],
+);
+
+// Plans an admin skipped for one playlist (migration 0003).
+export const mappingSkip = sqliteTable(
+  'mapping_skip',
+  {
+    mappingId: text('mapping_id')
+      .notNull()
+      .references(() => mappings.id, { onDelete: 'cascade' }),
+    planId: text('plan_id').notNull(),
+    skippedBy: text('skipped_by').references(() => users.id, { onDelete: 'set null' }),
+    skippedAt: ts('skipped_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.mappingId, t.planId] })],
 );
 
 export const songMatches = sqliteTable(

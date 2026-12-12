@@ -14,7 +14,7 @@ import { createSecretStore } from '../../../src/server/secrets/crypto.js';
 import { createSettings } from '../../../src/server/settings/settings.js';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import { chooseMatch, listNeedsReview } from '../../../src/server/matching/resolve.js';
-import { mappingPlanChoice, mappings, syncRunItems, syncRuns } from '../../../src/server/db/schema.js';
+import { mappingPlanChoice, mappingSkip, mappings, syncRunItems, syncRuns } from '../../../src/server/db/schema.js';
 import type { Db } from '../../../src/server/db/client.js';
 import { syncAll, syncMapping, type SyncCtx } from '../../../src/server/sync/runner.js';
 import type { SpotifyTrack } from '../../../src/shared/types.js';
@@ -287,6 +287,71 @@ describe('songbook', () => {
   });
 });
 
+describe('skipping plans', () => {
+  const retitle = (id: string, title: string) => {
+    pco.state.plans[ST]!.find((p) => p.id === id)!.attributes.title = title;
+  };
+  const skip = (mappingId: string, planId: string) =>
+    db.insert(mappingSkip).values({ mappingId, planId, skippedBy: null, skippedAt: clock }).run();
+
+  it('a setlist moves off a plan whose title has a global skip word', async () => {
+    addPlan('p1', SUN2, ['1', '2']);
+    addPlan('p2', SUN3, ['3']);
+    retitle('p1', "Member's Event");
+    ctx.settings.set('skipWords', ["member's"], SYSTEM);
+    addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p1' });
+    addPlaylist('pl-m', [uri('1'), uri('2')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('3')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', currentPlanId: 'p2' });
+  });
+
+  it('a pinned plan stays even when it would be skipped', async () => {
+    addPlan('p1', SUN2, ['1', '2']);
+    addPlan('p2', SUN3, ['3']);
+    retitle('p1', "Member's Event");
+    ctx.settings.set('skipWords', ["member's"], SYSTEM);
+    addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p1', pinnedPlanId: 'p1' });
+    addPlaylist('pl-m', [uri('1'), uri('2')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('1'), uri('2')]);
+    expect(mapping('m')).toMatchObject({ currentPlanId: 'p1', pinnedPlanId: 'p1' });
+  });
+
+  it('skipping the only upcoming plan keeps the tracks (no_upcoming)', async () => {
+    addPlan('p1', SUN2, ['1', '2']);
+    addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p1' });
+    skip('m', 'p1');
+    addPlaylist('pl-m', [uri('1'), uri('2')]);
+    const r = await syncAll(ctx, 'manual', SYSTEM);
+    expect(r.results[0]).toMatchObject({ result: 'skipped', attentionReason: 'no_upcoming' });
+    expect(tracksOf('pl-m')).toEqual([uri('1'), uri('2')]);
+    expect(writes()).toEqual([]);
+  });
+
+  it('two plans on one day with one skipped need no choice', async () => {
+    addPlan('a', SUN2, ['1']);
+    addPlan('b', new Date(SUN2.getTime() + 4 * HOUR), ['2']);
+    addMapping({ id: 'm', type: 'setlist' });
+    skip('m', 'a');
+    addPlaylist('pl-m');
+    const r = await syncAll(ctx, 'manual', SYSTEM);
+    expect(r.results[0]!.attentionReason).not.toBe('choose_plan');
+    expect(tracksOf('pl-m')).toEqual([uri('2')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', currentPlanId: 'b' });
+  });
+
+  it('a songbook leaves out plans matching its own skip words', async () => {
+    addPlan('keep', SUN2, ['1']);
+    addPlan('fun', new Date(SUN2.getTime() - DAY), ['2']);
+    retitle('fun', 'Funeral – Smith');
+    addMapping({ id: 'sb', type: 'songbook', skipWordsJson: JSON.stringify(['funeral']) });
+    addPlaylist('pl-sb');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-sb')).toEqual([uri('1')]);
+  });
+});
+
 describe('plan playlist', () => {
   it('syncs until the plan ends, then freezes and is skipped afterwards', async () => {
     addPlan('easter', SUN2, ['1', '2']);
@@ -331,6 +396,42 @@ describe('plan playlist', () => {
     await syncAll(ctx, 'manual', SYSTEM);
     expect(tracksOf('pl-pp')).toEqual([uri('5')]);
     expect(mapping('pp')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs' });
+  });
+});
+
+describe('plans playlist (several plans)', () => {
+  const PLANS_JSON = JSON.stringify(['p2', 'p1']);
+  const NONE = "None of this playlist's plans are in Planning Center any more.";
+
+  it('orders plans by date, keeps repeats and names from the earliest plan', async () => {
+    addPlan('p2', SUN3, ['3', '1']);
+    addPlan('p1', SUN2, ['1', '2']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON, nameTemplate: '{plan-title}' });
+    addPlaylist('pl-pp');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('1'), uri('2'), uri('3'), uri('1')]);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'p1', name: 'Plan p1' });
+  });
+
+  it('still syncs when one plan was deleted in Planning Center', async () => {
+    addPlan('p2', SUN3, ['3']);
+    addPlan('p1', SUN2, ['1']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON });
+    addPlaylist('pl-pp');
+    pco.state.plans[ST] = pco.state.plans[ST]!.filter((p) => p.id !== 'p1');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('3')]);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'p2' });
+  });
+
+  it('needs attention and leaves the playlist alone when every plan was deleted', async () => {
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON });
+    addPlaylist('pl-pp', [uri('5')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(mapping('pp')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(items('pp')[0]!.error).toBe(NONE);
+    expect(tracksOf('pl-pp')).toEqual([uri('5')]);
+    expect(writes()).toEqual([]);
   });
 });
 

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw';
 import type { FastifyInstance } from 'fastify';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import type { Db } from '../../../src/server/db/client.js';
+import { mappings, songMatches } from '../../../src/server/db/schema.js';
 import { SPOTIFY_API_BASE } from '../../mocks/spotify.js';
 import { buildRouteTestApp, connectPco, connectSpotify, setupOwner, useMockServers } from '../../helpers/app.js';
 import { planBuilders, ST, track } from '../../helpers/plans.js';
@@ -167,5 +169,43 @@ describe('POST /api/review/choose', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json().syncs).toEqual([expect.objectContaining({ mappingId: m.id, result: 'error' })]);
     expect((await get('/api/review/count')).json()).toEqual({ count: 0 });
+  });
+});
+
+describe('review lookup and skipped plans', () => {
+  it('a songbook skip word keeps a skipped plan’s song out of the live lookup', async () => {
+    addPlan('p0', new Date('2026-12-06T15:00:00Z'), ['1']);
+    addPlan('p1', new Date('2026-12-07T15:00:00Z'), ['9']);
+    pco.state.plans[ST]![1]!.attributes.title = 'Rehearsal night';
+    const res0 = await post('/api/mappings', { type: 'songbook', serviceTypeId: ST, playlist: { create: {} }, confirmReplace: false });
+    expect(res0.statusCode, res0.body).toBe(201);
+    sp.state.catalog.push(track('alt9'));
+    const itemRequests = () => pco.state.requests.filter((r) => r.includes('/plans/p1/items?include')).length;
+
+    // The skip word is set after the last sync, so the song is still listed as in use by the playlist.
+    pco.state.requests.length = 0;
+    expect((await post('/api/review/choose', { songId: '9', trackId: 'alt9' })).statusCode).toBe(200);
+    expect(itemRequests()).toBeGreaterThan(0); // not skipped yet: the plan is read
+
+    const m = db.select().from(mappings).all()[0]!;
+    db.update(mappings).set({ skipWordsJson: '["rehearsal"]' }).where(eq(mappings.id, m.id)).run();
+    pco.state.requests.length = 0;
+    expect((await post('/api/review/choose', { songId: '9', trackId: 'alt9' })).statusCode).toBe(200);
+    expect(itemRequests()).toBe(0);
+  });
+});
+
+describe('review lookup and deleted plans', () => {
+  it('skips a plan Planning Center no longer has and keeps looking in the rest', async () => {
+    addPlan('p1', new Date('2026-12-06T15:00:00Z'), ['2']);
+    addPlan('p2', SUNDAY, ['1']);
+    const res0 = await post('/api/mappings', { type: 'plan', serviceTypeId: ST, planIds: ['p1', 'p2'], playlist: { create: {} }, confirmReplace: false });
+    expect(res0.statusCode, res0.body).toBe(201);
+    pco.state.plans[ST] = pco.state.plans[ST]!.filter((p) => p.id !== 'p1');
+    server.use(http.get(/\/plans\/p1\/items/, () => HttpResponse.json({}, { status: 404 }))); // deleted
+    sp.state.catalog.push(track('alt1'));
+    expect((await post('/api/review/choose', { songId: '1', trackId: 'alt1' })).statusCode).toBe(200);
+    const stored = db.select().from(songMatches).where(eq(songMatches.pcoSongId, '1')).get();
+    expect(stored?.pcoLinkAtChoice).toBe('t1'); // read live from p2, not lost to p1's 404
   });
 });

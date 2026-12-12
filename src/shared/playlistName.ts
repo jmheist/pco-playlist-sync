@@ -38,7 +38,7 @@ export function nameProblem(name: string, type: PlaylistType): NameProblem | nul
     return {
       code: 'name_placeholder_not_allowed',
       placeholder: first,
-      message: `Songbook playlists cover many plans, so {${first}} can’t be used here. Remove it, or choose Setlist or One plan.`,
+      message: `Songbook playlists cover many plans, so {${first}} can’t be used here. Remove it, or choose Setlist or Plans.`,
     };
   }
   return null;

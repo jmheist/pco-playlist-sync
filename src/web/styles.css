@@ -1214,3 +1214,50 @@ button:disabled {
   display: flex;
   gap: 0.5rem;
 }
+
+/* Skip words and the plan list on a card */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0 0 0.4rem;
+  padding: 0;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.2rem 0.1rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+.chip-remove {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0 0.4rem;
+}
+.plan-list-head {
+  font-size: 1rem;
+  margin: 0.75rem 0 0.25rem;
+}
+.plan-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+.plan-row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}

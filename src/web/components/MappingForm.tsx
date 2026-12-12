@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { PlaylistType } from '../../shared/types';
-import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan } from '../api';
+import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan, type PlanRefLite } from '../api';
 import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
+import { PlanChecklist, usePlanWindow } from './PlanChecklist';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from './PlaylistPicker';
 
 const TYPES: { value: PlaylistType; label: string; hint: string }[] = [
   { value: 'setlist', label: 'Setlist', hint: 'The songs of the next service, in order. Moves on after each service.' },
   { value: 'songbook', label: 'Songbook', hint: 'Every song from recent and upcoming services, for learning the repertoire.' },
-  { value: 'plan', label: 'One plan', hint: 'The songs of one specific plan, such as a special service.' },
+  { value: 'plan', label: 'Plans', hint: 'The songs of one or more plans, such as a special service or a retreat weekend.' },
 ];
 
 const DEFAULT_WEEKS_BACK = 8;
@@ -30,7 +31,9 @@ const weeksValid = (s: string) => /^\d{1,2}$/.test(s) && Number(s) <= 52;
 export interface MappingFormInitial {
   type: PlaylistType;
   serviceTypeId: string;
-  planId: string | null;
+  planIds: string[];
+  /** The original's plans still in Planning Center, to label ones outside the checklist's window. */
+  plans?: PlanRefLite[];
   weeksBack: number;
   weeksAhead: number;
   name: string;
@@ -48,7 +51,7 @@ export function MappingForm({ onSaved, initial }: Props) {
   const qc = useQueryClient();
   const [type, setType] = useState<PlaylistType>(initial?.type ?? 'setlist');
   const [serviceTypeId, setServiceTypeId] = useState(initial?.serviceTypeId ?? '');
-  const [planId, setPlanId] = useState(initial?.planId ?? '');
+  const [planIds, setPlanIds] = useState<string[]>(initial?.planIds ?? []);
   const [weeksBack, setWeeksBack] = useState(String(initial?.weeksBack ?? DEFAULT_WEEKS_BACK));
   const [weeksAhead, setWeeksAhead] = useState(String(initial?.weeksAhead ?? DEFAULT_WEEKS_AHEAD));
   const [playlist, setPlaylist] = useState<PickerValue>(
@@ -60,19 +63,22 @@ export function MappingForm({ onSaved, initial }: Props) {
   const plans = useQuery({
     queryKey: ['plans', serviceTypeId],
     queryFn: () => api.plans(serviceTypeId),
-    enabled: type !== 'songbook' && serviceTypeId !== '', // plan: to choose one; setlist: to preview its name
+    enabled: type === 'setlist' && serviceTypeId !== '', // to preview the setlist's name
   });
+  const windowPlans = usePlanWindow(serviceTypeId, type === 'plan'); // the Plans checklist shares this query
 
   const st = serviceTypes.data?.find((t) => t.id === serviceTypeId);
-  const plan = plans.data?.find((p) => p.id === planId);
-  const namePlan = type === 'plan' ? plan : type === 'setlist' ? nextPlanOf(plans.data) : undefined;
+  const plan = planIds.length === 1 ? windowPlans.data?.find((p) => p.id === planIds[0]) : undefined;
+  const namePlan = type === 'plan' ? (planIds.length === 1 ? plan : undefined) : type === 'setlist' ? nextPlanOf(plans.data) : undefined;
   const suggestedName = !st
     ? ''
     : type === 'setlist'
       ? `${st.name} – Setlist`
       : type === 'songbook'
         ? `${st.name} – Songbook`
-        : (plan?.title ?? (plan ? `${st.name} – ${planLabel(plan)}` : st.name));
+        : planIds.length > 1
+          ? `${st.name} – Plans`
+          : (plan?.title ?? (plan ? `${st.name} – ${planLabel(plan)}` : st.name));
 
   const save = useMutation({
     mutationFn: (body: CreateMapping) => api.createMapping(body),
@@ -81,7 +87,7 @@ export function MappingForm({ onSaved, initial }: Props) {
       void qc.invalidateQueries({ queryKey: ['spotify-playlists'] });
       void qc.invalidateQueries({ queryKey: ['review-count'] });
       setPlaylist(null);
-      setPlanId('');
+      setPlanIds([]);
       setError(null);
       onSaved?.(result);
     },
@@ -103,7 +109,7 @@ export function MappingForm({ onSaved, initial }: Props) {
   const songbook = type === 'songbook';
   const ready =
     serviceTypeId !== '' &&
-    (type !== 'plan' || planId !== '') &&
+    (type !== 'plan' || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
     pickerReady(playlist, suggestedName, type) &&
     !save.isPending;
@@ -115,7 +121,7 @@ export function MappingForm({ onSaved, initial }: Props) {
     save.mutate({
       type,
       serviceTypeId,
-      ...(type === 'plan' ? { planId } : {}),
+      ...(type === 'plan' ? { planIds } : {}),
       playlist: toPlaylistChoice(playlist, suggestedName),
       ...(songbook ? { weeksBack: Number(weeksBack), weeksAhead: Number(weeksAhead) } : {}),
       confirmReplace: playlist.kind === 'existing' && playlist.confirmed,
@@ -135,7 +141,7 @@ export function MappingForm({ onSaved, initial }: Props) {
               checked={type === t.value}
               onChange={() => {
                 setType(t.value);
-                setPlanId('');
+                setPlanIds([]);
               }}
             />
             <span>
@@ -153,7 +159,7 @@ export function MappingForm({ onSaved, initial }: Props) {
           value={serviceTypeId}
           onChange={(e) => {
             setServiceTypeId(e.target.value);
-            setPlanId('');
+            setPlanIds(e.target.value === initial?.serviceTypeId ? (initial?.planIds ?? []) : []);
           }}
           disabled={!serviceTypes.isSuccess}
         >
@@ -172,26 +178,14 @@ export function MappingForm({ onSaved, initial }: Props) {
       </div>
 
       {type === 'plan' && serviceTypeId !== '' && (
-        <div className="field">
-          <label htmlFor={`${id}-plan`}>Plan</label>
-          <select id={`${id}-plan`} value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={!plans.isSuccess}>
-            <option value="">{plans.isPending ? 'Loading plans…' : 'Choose a plan'}</option>
-            {/* Duplicating a plan playlist whose plan is over: keep offering that plan. */}
-            {initial?.planId && planId === initial.planId && serviceTypeId === initial.serviceTypeId && plans.isSuccess &&
-              !plans.data.some((p) => p.id === initial.planId) && <option value={initial.planId}>The original’s plan</option>}
-            {plans.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {planLabel(p)}
-              </option>
-            ))}
-          </select>
-          {plans.isSuccess && plans.data.length === 0 && <p className="muted">No plans in the next 90 days for this service type.</p>}
-          {plans.isError && (
-            <p className="error" role="alert">
-              {friendlyError(plans.error)}
-            </p>
-          )}
-        </div>
+        <PlanChecklist
+          id={`${id}-plans`}
+          serviceTypeId={serviceTypeId}
+          value={planIds}
+          onChange={setPlanIds}
+          keepIds={serviceTypeId === initial?.serviceTypeId ? initial?.planIds : undefined}
+          keepPlans={initial?.plans}
+        />
       )}
 
       {songbook && (

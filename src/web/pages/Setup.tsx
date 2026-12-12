@@ -422,7 +422,7 @@ function SpotifySignInStep({ conns, clearError, onDone }: { conns: Connections |
   );
 }
 
-const TYPE_LABEL = { setlist: 'Setlist', songbook: 'Songbook', plan: 'One plan' } as const;
+const TYPE_LABEL = { setlist: 'Setlist', songbook: 'Songbook', plan: 'Plans' } as const;
 
 /** One playlist added during setup, with the same Edit and Delete as on the Playlists page. */
 function SetupPlaylistItem({ m }: { m: Mapping }) {

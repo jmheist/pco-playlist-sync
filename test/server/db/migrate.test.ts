@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listBackups, restoreBackup, createBackup } from '../../../src/server/backup/backup.js';
@@ -83,6 +83,28 @@ describe('migrate', () => {
     const db = trackDb(openDb(t.dbPath));
     migrate(db, { appVersion: '1.0.0', backupDir: t.backupDir, migrationsDir: mdir });
     expect(metaRow(db).compat_floor).toBe(2);
+  });
+});
+
+describe('migration 0003 (plans and skipping)', () => {
+  it('migrates a schema-2 database to 3 and cascades mapping_skip with its mapping', () => {
+    const t = makeTempDir();
+    const mdir = join(t.dir, 'm2');
+    cpSync('migrations', mdir, { recursive: true });
+    rmSync(join(mdir, '0003_plans_and_skipping.sql'));
+    const db = trackDb(openDb(t.dbPath));
+    expect(migrate(db, { appVersion: '1.0.0', backupDir: t.backupDir, migrationsDir: mdir }).to).toBe(2);
+    db.$client
+      .prepare("INSERT INTO mappings (id, type, name, spotify_playlist_id) VALUES ('m1', 'plan', 'n', 'sp')")
+      .run();
+    const res = migrate(db, { appVersion: '1.1.0', backupDir: t.backupDir });
+    expect(res).toMatchObject({ from: 2, to: 3 });
+    expect(metaRow(db).compat_floor).toBe(1);
+    const cols = db.$client.prepare("SELECT name FROM pragma_table_info('mappings')").all() as { name: string }[];
+    expect(cols.map((c) => c.name)).toEqual(expect.arrayContaining(['plan_ids_json', 'skip_words_json']));
+    db.$client.prepare("INSERT INTO mapping_skip (mapping_id, plan_id, skipped_at) VALUES ('m1', 'p1', 1)").run();
+    db.$client.prepare("DELETE FROM mappings WHERE id = 'm1'").run();
+    expect(db.$client.prepare('SELECT count(*) c FROM mapping_skip').get()).toEqual({ c: 0 });
   });
 });
 

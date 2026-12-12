@@ -124,18 +124,159 @@ describe('Playlists', () => {
     await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ serviceTypeId: 'st2' }));
   });
 
-  it('a plan playlist can be pointed at another plan', async () => {
-    const m = mapping({ type: 'plan', name: 'Christmas', planId: 'p8', planTitle: 'Christmas morning' });
+  const planMapping = (extra = {}) =>
+    mapping({
+      type: 'plan',
+      name: 'Christmas',
+      planId: 'p8',
+      planTitle: 'Christmas morning',
+      planIds: ['p8', 'p9'],
+      plans: [
+        { id: 'p8', title: 'Christmas morning', date: '2099-12-25' },
+        { id: 'p9', title: 'Christmas evening', date: '2099-12-25' },
+      ],
+      ...extra,
+    });
+
+  it('a plan playlist edit form preselects its plans and sends only a change', async () => {
+    const m = planMapping();
     const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Christmas');
     await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
-    const planSelect = within(c).getByLabelText('Plan');
-    await within(c).findByRole('option', { name: /New Year/ });
-    expect(planSelect).toHaveValue('p8');
-    await userEvent.selectOptions(planSelect, 'p10');
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    expect(within(group).getByRole('checkbox', { name: /Christmas morning/ })).toBeChecked();
+    expect(within(group).getByRole('checkbox', { name: /Christmas evening/ })).toBeChecked();
+    expect(within(group).getByRole('checkbox', { name: /New Year/ })).not.toBeChecked();
+    // No change: nothing is sent.
     await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ planId: 'p10' }));
+    expect(calls.some((x) => x.method === 'PATCH')).toBe(false);
+  });
+
+  it('a plan playlist can be given another set of plans', async () => {
+    const m = planMapping();
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await userEvent.click(await within(group).findByRole('checkbox', { name: /New Year/ }));
+    await userEvent.click(within(group).getByRole('checkbox', { name: /Christmas evening/ }));
+    expect(within(c).getByText(/from the next sync/)).toBeInTheDocument();
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ planIds: ['p8', 'p10'] }));
+  });
+
+  it('changing the service type clears the plans and needs one before Save', async () => {
+    const m = planMapping();
+    base({
+      'GET /api/mappings': [m],
+      'GET /api/pco/service-types': [
+        { id: 'st1', name: 'Sunday Morning' },
+        { id: 'st2', name: 'Youth' },
+      ],
+      'GET /api/pco/service-types/st2/plans': [],
+    });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await within(c).findByRole('option', { name: 'Youth' });
+    await userEvent.selectOptions(within(c).getByLabelText('Service type in Planning Center'), 'st2');
+    expect(within(within(c).getByRole('group', { name: 'Plans' })).queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+    expect(within(c).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  });
+
+  const unloaded = () => planMapping({ planIds: ['a', 'b'], plans: [], missingPlanIds: [] });
+
+  it('with Planning Center lookups failing, Edit keeps both plans, allows a rename and sends no planIds', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    const rows = within(group).getAllByRole('checkbox', { name: /couldn.t be loaded right now/ });
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toBeChecked();
+    const name = within(c).getByLabelText(/^Playlist name|^Name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Christmas 2');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')).toBeDefined());
+    expect(calls.find((x) => x.method === 'PATCH')!.body).not.toHaveProperty('planIds');
+  });
+
+  it('an unloaded plan can be unchecked, and that is sent', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    await userEvent.click(within(group).getAllByRole('checkbox', { name: /couldn.t be loaded right now/ })[0]!);
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ planIds: ['b'] }));
+  });
+
+  it('Edit selects only the plans Planning Center still has, not one it says is gone', async () => {
+    const m = planMapping({ planIds: ['p8', 'b'], plans: [{ id: 'p8', title: 'Christmas morning', date: '2099-12-25' }], missingPlanIds: ['b'], missingPlanCount: 1 });
+    base({ 'GET /api/mappings': [m] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = await within(c).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    expect(within(group).queryAllByRole('checkbox', { checked: true })).toHaveLength(1);
+    expect(within(group).getByRole('checkbox', { name: /Christmas morning/ })).toBeChecked();
+    expect(within(group).queryByRole('checkbox', { name: /couldn.t be loaded/ })).not.toBeInTheDocument();
+  });
+
+  it('Duplicate keeps plans whose lookup failed', async () => {
+    const m = unloaded();
+    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
+    const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
+    const group = await within(panel).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    expect(within(group).getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['a', 'b'] }));
+  });
+
+  it('a plan card lists its plans and says how many are gone from Planning Center', async () => {
+    const m = planMapping({ planIds: ['p8', 'p9', 'x1', 'x2'], missingPlanCount: 2 });
+    base({ 'GET /api/mappings': [m] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    expect(within(c).getByRole('list', { name: 'Plans on Christmas' })).toBeInTheDocument();
+    expect(within(c).getByText(/Christmas morning/)).toBeInTheDocument();
+    expect(within(c).getByText(/Christmas evening/)).toBeInTheDocument();
+    expect(within(c).getByText('2 plans are no longer in Planning Center')).toBeInTheDocument();
+  });
+
+  it('a plan card says 1 plan is no longer in Planning Center', async () => {
+    base({ 'GET /api/mappings': [planMapping({ missingPlanCount: 1 })] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    expect(within(c).getByText('1 plan is no longer in Planning Center')).toBeInTheDocument();
+  });
+
+  it('Duplicate copies a plan playlist\u2019s plans', async () => {
+    const m = planMapping();
+    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
+    const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
+    const group = await within(panel).findByRole('group', { name: 'Plans' });
+    await within(group).findByRole('checkbox', { name: /New Year/ });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['p8', 'p9'] }));
   });
 
   it('Duplicate opens the add form with the same settings and a new playlist, and saves a copy', async () => {
@@ -211,5 +352,27 @@ describe('Playlists', () => {
     expect(calls.some((x) => x.method === 'DELETE')).toBe(false);
     await userEvent.click(within(c).getByRole('button', { name: 'Yes, delete' }));
     await waitFor(() => expect(calls.some((x) => x.method === 'DELETE' && x.path === '/api/mappings/m1')).toBe(true));
+  });
+
+  it('shows the playlist skip-words field on a setlist edit form and sends skipWords', async () => {
+    const calls = base({ 'PATCH /api/mappings/m1': result() });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
+    expect(
+      within(c).getByText("Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."),
+    ).toBeInTheDocument();
+    const input = within(c).getByLabelText('Skip plans whose title contains');
+    await userEvent.type(input, 'Funeral,');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ skipWords: ['Funeral'] }));
+  });
+
+  it('has no skip-words field for a Plans playlist', async () => {
+    base({ 'GET /api/mappings': [mapping({ type: 'plan', planIds: ['p8'], plans: [] })] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
+    expect(within(c).queryByLabelText('Skip plans whose title contains')).not.toBeInTheDocument();
   });
 });

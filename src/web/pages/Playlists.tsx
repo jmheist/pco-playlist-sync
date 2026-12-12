@@ -5,6 +5,9 @@ import type { MatchSource } from '../../shared/types';
 import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
+import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
+import { PlanList } from '../components/PlanList';
+import { SkipWordsField } from '../components/SkipWordsField';
 import { MAX_PLAYLIST_NAME } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
@@ -123,25 +126,35 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const songbook = m.type === 'songbook';
   const isPlan = m.type === 'plan';
   const [serviceTypeId, setServiceTypeId] = useState(m.serviceTypeId ?? '');
-  const [planId, setPlanId] = useState(m.planId ?? '');
+  // The plans the playlist follows: every chosen plan except ones Planning Center says are gone. Plans whose lookup
+  // failed stay selected (shown unlabelled). Saving a changed set sends exactly these ticks, so gone plans drop then.
+  const foundIds = followedPlanIds(m);
+  const [planIds, setPlanIds] = useState<string[]>(foundIds);
+  const [skipWords, setSkipWords] = useState<string[]>(m.skipWords);
+  const hasSkipWords = m.type !== 'plan';
   const stChanged = serviceTypeId !== (m.serviceTypeId ?? '');
-  const planChanged = isPlan && planId !== (m.planId ?? '');
+  const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const planChanged = isPlan && !sameSet(planIds, foundIds);
   const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
   // Plans of the chosen service type: to pick a plan playlist's plan, and for the name's preview.
   const plans = useQuery({
     queryKey: ['plans', serviceTypeId],
     queryFn: () => api.plans(serviceTypeId),
-    enabled: !songbook && serviceTypeId !== '',
+    enabled: m.type === 'setlist' && serviceTypeId !== '',
   });
-  const followed =
-    plans.data?.find((p) => p.id === (isPlan ? planId : stChanged ? '' : m.currentPlanId)) ??
-    (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined);
+  const windowPlans = usePlanWindow(serviceTypeId, isPlan);
+  const followed = isPlan
+    ? planIds.length === 1
+      ? windowPlans.data?.find((p) => p.id === planIds[0])
+      : undefined
+    : (plans.data?.find((p) => p.id === (stChanged ? '' : m.currentPlanId)) ?? (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined));
   const previewPlan = followed ? namePlanOf(followed) : null;
 
   const body: UpdateMapping = {};
   if (name.trim() !== typedName) body.name = name.trim();
   if (stChanged) body.serviceTypeId = serviceTypeId;
-  if (planChanged && planId !== '') body.planId = planId;
+  if (isPlan && (planChanged || stChanged) && planIds.length > 0) body.planIds = planIds;
+  if (hasSkipWords && skipWords.join('\n') !== m.skipWords.join('\n')) body.skipWords = skipWords;
   if (enabled !== m.enabled) body.enabled = enabled;
   if (isPublic !== m.public) body.public = isPublic;
   if (songbook && weeksValid(weeksBack) && Number(weeksBack) !== m.weeksBack) body.weeksBack = Number(weeksBack);
@@ -153,7 +166,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const ready =
     nameReady(name, m.type) &&
     serviceTypeId !== '' &&
-    (!isPlan || planId !== '') &&
+    (!isPlan || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
     (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type)) &&
     !save.isPending;
@@ -196,7 +209,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           value={serviceTypeId}
           onChange={(e) => {
             setServiceTypeId(e.target.value);
-            setPlanId(e.target.value === m.serviceTypeId ? (m.planId ?? '') : '');
+            setPlanIds(e.target.value === m.serviceTypeId ? foundIds : []);
           }}
           disabled={!serviceTypes.isSuccess}
         >
@@ -208,26 +221,19 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           ))}
         </select>
       </div>
-      {isPlan && (
-        <div className="field">
-          <label htmlFor={`${id}-plan`}>Plan</label>
-          <select id={`${id}-plan`} value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={!plans.isSuccess}>
-            <option value="">{plans.isPending ? 'Loading plans…' : 'Choose a plan'}</option>
-            {/* The current plan may be over, so outside the list of upcoming plans. */}
-            {!stChanged && m.planId && !plans.data?.some((p) => p.id === m.planId) && (
-              <option value={m.planId}>{m.planTitle ?? 'Current plan'}</option>
-            )}
-            {plans.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {planLabel(p)}
-              </option>
-            ))}
-          </select>
-        </div>
+      {isPlan && serviceTypeId !== '' && (
+        <PlanChecklist
+          id={`${id}-plans`}
+          serviceTypeId={serviceTypeId}
+          value={planIds}
+          onChange={setPlanIds}
+          keepIds={stChanged ? undefined : foundIds}
+          keepPlans={m.plans}
+        />
       )}
       {(stChanged || planChanged) && (
         <p className="note">
-          The playlist will follow {isPlan ? 'the new plan' : 'the new service type'} from the next sync, which runs when you save.
+          The playlist will follow {isPlan ? (planIds.length === 1 ? 'the new plan' : 'the new plans') : 'the new service type'} from the next sync, which runs when you save.
           {m.type === 'setlist' ? ' Its pin and same-day plan choices are cleared.' : ''} The Spotify playlist stays the same.
         </p>
       )}
@@ -267,6 +273,15 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
           </div>
           <p className="muted field-note">Songs from services in this window, 0 to 52 weeks each way.</p>
         </div>
+      )}
+      {hasSkipWords && (
+        <SkipWordsField
+          id={`${id}-skip`}
+          label="Skip plans whose title contains"
+          help="Only this playlist. To skip words like 'Funeral' or 'Wedding' in every playlist, add them in Settings."
+          value={skipWords}
+          onChange={setSkipWords}
+        />
       )}
       {swap ? (
         <>
@@ -359,12 +374,18 @@ function SongList({ m }: { m: Mapping }) {
   );
 }
 
+/** A mapping's chosen plans minus the ones Planning Center says no longer exist. */
+function followedPlanIds(m: Mapping): string[] {
+  return m.planIds.filter((id) => !m.missingPlanIds.includes(id));
+}
+
 /** The add form's starting values for a copy of a playlist: same settings, a new Spotify playlist. */
 export function duplicateOf(m: Mapping): MappingFormInitial {
   return {
     type: m.type,
     serviceTypeId: m.serviceTypeId ?? '',
-    planId: m.planId,
+    planIds: followedPlanIds(m),
+    plans: m.plans,
     weeksBack: m.weeksBack,
     weeksAhead: m.weeksAhead,
     name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),
@@ -372,10 +393,32 @@ export function duplicateOf(m: Mapping): MappingFormInitial {
   };
 }
 
+/** A Plans playlist's chosen plans, and how many of them Planning Center no longer has. */
+function PlansOfMapping({ m }: { m: Mapping }) {
+  const gone = m.missingPlanCount;
+  return (
+    <>
+      {m.plans.length > 0 && (
+        <ul className="plan-refs" aria-label={`Plans on ${m.name}`}>
+          {m.plans.map((p) => (
+            <li key={p.id}>{planRefLabel(p)}</li>
+          ))}
+        </ul>
+      )}
+      {gone > 0 && <p className="muted small">{gone === 1 ? '1 plan is' : `${gone} plans are`} no longer in Planning Center</p>}
+    </>
+  );
+}
+
 function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping) => void }) {
   const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
   const del = useMappingMutation(() => api.deleteMapping(m.id));
   const state = stateText(m);
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: m.type !== 'plan' });
+  const editPlaylist = () => {
+    setView('edit');
+    requestAnimationFrame(() => document.getElementById(`mapping-${m.id}`)?.querySelector('.edit-mapping')?.scrollIntoView?.({ block: 'nearest' }));
+  };
   const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
   return (
     <article className="card" id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
@@ -407,11 +450,13 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
           <dd>{m.trackCount === null ? 'Not synced yet' : plural(m.trackCount, 'track')}</dd>
         </div>
       </dl>
+      {m.type === 'plan' && <PlansOfMapping m={m} />}
       {m.state === 'frozen' && (
         <p className="muted small">This plan is over, so the playlist no longer changes. It stays on Spotify; delete the mapping when you no longer need it.</p>
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
       {m.type === 'setlist' && m.state !== 'frozen' && <PinControl m={m} />}
+      {m.type !== 'plan' && m.state !== 'frozen' && <PlanList m={m} globalWords={settings.data?.skipWords} onEdit={editPlaylist} />}
       {del.isError && (
         <p className="error" role="alert">
           {friendlyError(del.error)}

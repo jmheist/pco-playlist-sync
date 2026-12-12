@@ -46,7 +46,7 @@ describe('playlist name placeholders', () => {
     });
     expect(nameProblem('{plan-title} – Songbook', 'songbook')).toMatchObject({
       code: 'name_placeholder_not_allowed',
-      message: 'Songbook playlists cover many plans, so {plan-title} can’t be used here. Remove it, or choose Setlist or One plan.',
+      message: 'Songbook playlists cover many plans, so {plan-title} can’t be used here. Remove it, or choose Setlist or Plans.',
     });
   });
 

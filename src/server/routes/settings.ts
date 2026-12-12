@@ -1,12 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { normalizeSkipWords, SkipWordsError } from '../../shared/planSkip.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../auth/apiKeys.js';
 import { listBackups } from '../backup/backup.js';
 import { SETTING_SCHEMAS, type SettingKey, type SettingsMap } from '../settings/settings.js';
+import { syncAll } from '../sync/runner.js';
 import { checkForUpdate } from '../updates/check.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
+import { triggerFor } from './sync.js';
 
 /** Settings an admin may change here (setupComplete belongs to the setup flow). No secrets live in settings. */
 const EDITABLE = [
@@ -16,6 +19,7 @@ const EDITABLE = [
   'logRetentionDays',
   'orgTimeZone',
   'updateChannel',
+  'skipWords',
 ] as const satisfies readonly SettingKey[];
 
 const patchSchema = z
@@ -45,10 +49,31 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: RouteCtx): voi
 
   // Validates the whole body first, then stores each changed key (each audited as settings.changed).
   app.patch('/api/settings', { preHandler: requireUser }, async (req) => {
-    const body = patchSchema.parse(req.body);
+    // Normalize skipWords first so its own errors (too many / too long) answer skip_words_invalid.
+    let raw = req.body;
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { skipWords?: unknown }).skipWords)) {
+      const words = (raw as { skipWords: unknown[] }).skipWords;
+      if (words.every((w) => typeof w === 'string')) {
+        try {
+          raw = { ...raw, skipWords: normalizeSkipWords(words as string[]) };
+        } catch (e) {
+          if (e instanceof SkipWordsError) throw new ApiError(400, e.code, e.message);
+          throw e;
+        }
+      }
+    }
+    const body = patchSchema.parse(raw);
+    let skipWordsChanged = false;
     for (const k of EDITABLE) {
       const v = body[k];
-      if (v !== undefined && v !== settings.get(k)) settings.set(k, v as never, req.actor!);
+      if (v !== undefined && JSON.stringify(v) !== JSON.stringify(settings.get(k))) {
+        settings.set(k, v as never, req.actor!);
+        if (k === 'skipWords') skipWordsChanged = true;
+      }
+    }
+    // Skip words change what every setlist and songbook follows: sync in the background, answer now.
+    if (skipWordsChanged && s.pcoConnected()) {
+      syncAll(s.syncCtx(), triggerFor(req), req.actor!).catch((e: unknown) => req.log.error({ err: e }, 'Sync after a skip words change failed'));
     }
     return current();
   });

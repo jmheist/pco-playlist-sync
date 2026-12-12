@@ -33,7 +33,7 @@ export const SPOTIFY_ID = /^[A-Za-z0-9]{1,64}$/;
  * A plan as the server describes it: its day (already in the PCO organization's time zone, so formatted without
  * shifting) and title, e.g. "Sun 13 Dec 2026: Advent 3".
  */
-export function planRefLabel(p: PlanRef): string {
+export function planRefLabel(p: Pick<PlanRef, 'title' | 'date'>): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? new Date(`${p.date}T12:00:00Z`) : null;
   const day = d
     ? d.toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
