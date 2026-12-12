@@ -159,7 +159,7 @@ docker compose stop           # stop the app
 docker compose up -d          # start it again
 ```
 
-The app restarts by itself after a restart of the Mac, as long as Docker opens at login (see [Keep it running](#keep-it-running)).
+The app restarts by itself after a restart of the Mac, as long as Docker opens at login (see [Keep it running](#6-keep-it-running)).
 
 ## Using the app from other devices
 
