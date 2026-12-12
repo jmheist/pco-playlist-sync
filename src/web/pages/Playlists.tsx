@@ -137,10 +137,10 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
     queryFn: () => api.plans(serviceTypeId),
     enabled: m.type === 'setlist' && serviceTypeId !== '',
   });
-  const window = usePlanWindow(serviceTypeId, isPlan);
+  const windowPlans = usePlanWindow(serviceTypeId, isPlan);
   const followed = isPlan
     ? planIds.length === 1
-      ? window.data?.find((p) => p.id === planIds[0])
+      ? windowPlans.data?.find((p) => p.id === planIds[0])
       : undefined
     : (plans.data?.find((p) => p.id === (stChanged ? '' : m.currentPlanId)) ?? (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined));
   const previewPlan = followed ? namePlanOf(followed) : null;
@@ -365,6 +365,7 @@ export function duplicateOf(m: Mapping): MappingFormInitial {
     type: m.type,
     serviceTypeId: m.serviceTypeId ?? '',
     planIds: m.plans ? m.plans.map((p) => p.id) : m.planIds,
+    plans: m.plans ?? undefined,
     weeksBack: m.weeksBack,
     weeksAhead: m.weeksAhead,
     name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),

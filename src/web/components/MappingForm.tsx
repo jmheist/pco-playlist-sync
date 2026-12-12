@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { PlaylistType } from '../../shared/types';
-import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan } from '../api';
+import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan, type PlanRefLite } from '../api';
 import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
 import { PlanChecklist, usePlanWindow } from './PlanChecklist';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from './PlaylistPicker';
@@ -32,6 +32,8 @@ export interface MappingFormInitial {
   type: PlaylistType;
   serviceTypeId: string;
   planIds: string[];
+  /** The original's plans still in Planning Center, to label ones outside the checklist's window. */
+  plans?: PlanRefLite[];
   weeksBack: number;
   weeksAhead: number;
   name: string;
@@ -63,10 +65,10 @@ export function MappingForm({ onSaved, initial }: Props) {
     queryFn: () => api.plans(serviceTypeId),
     enabled: type === 'setlist' && serviceTypeId !== '', // to preview the setlist's name
   });
-  const window = usePlanWindow(serviceTypeId, type === 'plan'); // the Plans checklist shares this query
+  const windowPlans = usePlanWindow(serviceTypeId, type === 'plan'); // the Plans checklist shares this query
 
   const st = serviceTypes.data?.find((t) => t.id === serviceTypeId);
-  const plan = planIds.length === 1 ? window.data?.find((p) => p.id === planIds[0]) : undefined;
+  const plan = planIds.length === 1 ? windowPlans.data?.find((p) => p.id === planIds[0]) : undefined;
   const namePlan = type === 'plan' ? (planIds.length === 1 ? plan : undefined) : type === 'setlist' ? nextPlanOf(plans.data) : undefined;
   const suggestedName = !st
     ? ''
@@ -182,6 +184,7 @@ export function MappingForm({ onSaved, initial }: Props) {
           value={planIds}
           onChange={setPlanIds}
           keepIds={serviceTypeId === initial?.serviceTypeId ? initial?.planIds : undefined}
+          keepPlans={initial?.plans}
         />
       )}
 

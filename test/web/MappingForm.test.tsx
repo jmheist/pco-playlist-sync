@@ -150,6 +150,28 @@ describe('MappingForm', () => {
     expect(body).not.toHaveProperty('planId');
   });
 
+  it('keeps a duplicated plan outside the window visible, checked and removable', async () => {
+    base({ 'GET /api/pco/service-types/st1/plans': plans });
+    renderWithProviders(
+      <MappingForm
+        initial={{
+          type: 'plan',
+          serviceTypeId: 'st1',
+          planIds: ['old'],
+          plans: [{ id: 'old', title: 'Retreat', date: '2026-06-05' }],
+          weeksBack: 8,
+          weeksAhead: 4,
+          name: 'Copy',
+          isPublic: false,
+        }}
+      />,
+    );
+    const old = await screen.findByRole('checkbox', { name: /Retreat/ });
+    expect(old).toBeChecked();
+    await userEvent.click(old);
+    expect(old).not.toBeChecked();
+  });
+
   it('explains a playlist that is already in use (409)', async () => {
     base({
       'GET /api/spotify/playlists': playlists.map((p) => ({ ...p, trackCount: 0 })),
