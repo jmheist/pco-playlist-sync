@@ -317,7 +317,11 @@ export const api = {
   createTheme: (d: ThemeData) => request<ThemeEntry>('POST', '/api/themes', d),
   updateTheme: (id: string, d: ThemeData) => request<ThemeEntry>('PUT', `/api/themes/${enc(id)}`, d),
   deleteTheme: (id: string) => request<void>('DELETE', `/api/themes/${enc(id)}`),
-  importTheme: (file: unknown) => request<ThemeEntry>('POST', '/api/themes/import', file),
+  importTheme: (file: unknown) =>
+    request<ThemeEntry>('POST', '/api/themes/import', file).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 413) throw new ApiError(400, 'invalid_theme_file', 'Theme file is too large');
+      throw e;
+    }),
   health: () => get<{ status: string; version: string }>('/api/health'),
 
   // ---- auth / invites ----

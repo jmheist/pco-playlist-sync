@@ -35,6 +35,7 @@ export function Appearance() {
   const themes = useQuery({ queryKey: ['themes'], queryFn: api.themes });
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   // null: closed; 'new': creating; otherwise the custom theme being edited. Task 8 fills this in.
   const [editor, setEditor] = useState<ThemeEntry | 'new' | null>(null);
 
@@ -42,12 +43,27 @@ export function Appearance() {
     void qc.invalidateQueries({ queryKey: ['themes'] });
     void qc.invalidateQueries({ queryKey: ['theme'] });
   };
-  const opts = { onSuccess: () => { setError(null); refresh(); }, onError: (e: unknown) => setError(friendlyError(e)) };
-  const activate = useMutation({ mutationFn: api.activateTheme, ...opts });
-  const remove = useMutation({ mutationFn: api.deleteTheme, ...opts });
+  const start = () => {
+    setError(null);
+    setNotice('');
+  };
+  const onError = (e: unknown) => setError(friendlyError(e));
+  const done = (text: string) => {
+    setNotice(text);
+    refresh();
+  };
+  const activate = useMutation({
+    mutationFn: api.activateTheme,
+    onMutate: start,
+    onSuccess: (t) => done(`Theme in use: ${t.theme.name}.`),
+    onError,
+  });
+  const remove = useMutation({ mutationFn: api.deleteTheme, onMutate: start, onSuccess: () => done('Theme deleted.'), onError });
   const importer = useMutation({
     mutationFn: async (f: File) => api.importTheme(await readThemeFile(f)),
-    ...opts,
+    onMutate: start,
+    onSuccess: () => done('Theme imported.'),
+    onError,
   });
 
   const list = themes.data?.themes ?? [];
@@ -62,6 +78,9 @@ export function Appearance() {
         title="Appearance"
         lede="The theme applies to everyone who signs in, and to the sign-in page. Each person can still choose light or dark for themselves."
       />
+      <p className="visually-hidden" role="status">
+        {notice}
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -78,7 +97,7 @@ export function Appearance() {
           {list.map((t) => {
             const inUse = t.id === activeId;
             return (
-              <li key={t.id} className={inUse ? 'card theme-card theme-card-active' : 'card theme-card'}>
+              <li key={t.id} aria-current={inUse ? 'true' : undefined} className={inUse ? 'card theme-card theme-card-active' : 'card theme-card'}>
                 <Preview entry={t} />
                 <h3 className="theme-name">{t.theme.name}</h3>
                 <p className="theme-meta">{`${t.builtIn ? 'Built in' : 'Yours'}${inUse ? ' · in use' : ''}`}</p>

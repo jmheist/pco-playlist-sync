@@ -25,11 +25,14 @@ export function downloadText(name: string, text: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** The parsed JSON of a chosen file. A file that isn't JSON throws invalid_theme_file. */
+export const MAX_THEME_FILE_BYTES = 1_048_576;
+
 export async function readThemeFile(f: File): Promise<unknown> {
+  if (f.size > MAX_THEME_FILE_BYTES) throw new ApiError(400, 'invalid_theme_file', 'Theme file is too large');
   try {
     return JSON.parse(await f.text()) as unknown;
   } catch {

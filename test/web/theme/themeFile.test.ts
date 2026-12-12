@@ -22,4 +22,10 @@ describe('themeFile', () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).code).toBe('invalid_theme_file');
   });
+
+  it('refuses a file over 1 MiB without reading it', async () => {
+    const big = new File([new Uint8Array(1_048_577)], 'big.json');
+    const err = await readThemeFile(big).catch((e: unknown) => e);
+    expect((err as ApiError).code).toBe('invalid_theme_file');
+  });
 });

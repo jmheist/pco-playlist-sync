@@ -49,6 +49,21 @@ describe('Appearance', () => {
     expect(within(card('Youth Night')).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
+  it('announces success and marks the active card', async () => {
+    setup({ 'PUT /api/theme': custom });
+    await screen.findByRole('heading', { name: 'Youth Night' });
+    expect(card('Default')).toHaveAttribute('aria-current', 'true');
+    await userEvent.click(within(card('Youth Night')).getByRole('button', { name: 'Use this theme' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Theme in use: Youth Night.'));
+  });
+
+  it('shows the invalid-file text for a 413 from the server', async () => {
+    setup({ 'POST /api/themes/import': reply(413, { code: 'FST_ERR_CTP_BODY_TOO_LARGE', error: 'big' }) });
+    await screen.findByRole('heading', { name: 'Youth Night' });
+    await userEvent.upload(screen.getByLabelText('Import a theme file…'), new File(['{}'], 'x.json', { type: 'application/json' }));
+    expect(await screen.findByText(/isn’t a theme this app can read/)).toBeInTheDocument();
+  });
+
   it('Use this theme sends PUT /api/theme with the id', async () => {
     const calls = setup({ 'PUT /api/theme': custom });
     await screen.findByRole('heading', { name: 'Youth Night' });
