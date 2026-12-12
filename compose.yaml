@@ -1,0 +1,22 @@
+# PCO Playlist Sync. Start: `docker compose up -d`. Upgrade: `docker compose pull && docker compose up -d`.
+# Roll back: set PPS_VERSION in .env to the previous tag, then `docker compose up -d`.
+# The image comes from ghcr.io/jmheist. To use an image from another account, set PPS_OWNER in .env.
+services:
+  pco-playlist-sync:
+    image: ghcr.io/${PPS_OWNER:-jmheist}/pco-playlist-sync:${PPS_VERSION:-latest}
+    container_name: pco-playlist-sync
+    ports:
+      - "${PPS_PORT:-8888}:8888"
+    volumes:
+      # The container runs as uid 1000 (user "node"). On Linux, make the folder writable for it:
+      #   mkdir -p data && sudo chown 1000:1000 data
+      - ./data:/data
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-}
+      TLS_MODE: ${TLS_MODE:-off}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    restart: unless-stopped
+    # Room for a running sync to finish (the app waits up to 90 s) before Docker kills it.
+    stop_grace_period: 2m

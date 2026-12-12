@@ -1,0 +1,4 @@
+[
+  { "type": "Song", "id": "300", "attributes": { "title": "O Come, O Come, Emmanuel", "author": "John Mason Neale", "ccli_number": 1234567, "admin": null, "copyright": "Public Domain" } },
+  { "type": "Song", "id": "301", "attributes": { "title": "Joy to the World", "author": null, "ccli_number": null, "admin": null, "copyright": null } }
+]

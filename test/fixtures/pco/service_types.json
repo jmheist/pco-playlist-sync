@@ -1,0 +1,4 @@
+[
+  { "type": "ServiceType", "id": "100", "attributes": { "name": "Sunday Morning", "sequence": 0, "archived_at": null } },
+  { "type": "ServiceType", "id": "101", "attributes": { "name": "Wednesday Night", "sequence": 1, "archived_at": null } }
+]

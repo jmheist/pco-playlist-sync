@@ -1,0 +1,169 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from '../../src/web/browser';
+import { restartPolling, Settings } from '../../src/web/pages/Settings';
+import { admin, owner } from './fixtures';
+import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
+
+const settings = {
+  syncIntervalMinutes: 60,
+  matchThreshold: 0.75,
+  closeCallMargin: 0.05,
+  logRetentionDays: 365,
+  orgTimeZone: 'America/Chicago',
+  updateChannel: 'stable',
+  setupComplete: true,
+};
+const backups = [
+  { file: 'app-2026-12-08.db', appVersion: '1.2.0', schemaVersion: 3, createdAt: '2026-12-08T03:00:00.000Z', sizeBytes: 524_288 },
+];
+const KEY = 'pps_abcd1234efgh5678ijkl9012mnop3456';
+
+function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof admin = owner) {
+  return mockApi({
+    'GET /api/auth/me': me,
+    'GET /api/settings': settings,
+    'GET /api/api-keys': [],
+    'GET /api/backups': backups,
+    'GET /api/updates': { current: '1.2.0', channel: 'stable', update: null },
+    ...extra,
+  } as Record<string, Handler | object>);
+}
+
+beforeEach(() => {
+  restartPolling.intervalMs = 5;
+});
+
+describe('Settings: change password', () => {
+  const fill = async (current: string, next: string, confirm = next) => {
+    const form = (await screen.findByRole('heading', { name: 'Change password' })).closest('section')!;
+    await userEvent.type(within(form).getByLabelText('Current password'), current);
+    await userEvent.type(within(form).getByLabelText('New password'), next);
+    await userEvent.type(within(form).getByLabelText('Confirm password'), confirm);
+    return form;
+  };
+
+  it('sends the current and new password, then confirms and clears the form', async () => {
+    const calls = base({ 'POST /api/auth/password': { __status: 204, body: undefined } });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const form = await fill('old password here', 'a brand new passphrase');
+    await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/auth/password')).toBe(true));
+    expect(calls.find((c) => c.path === '/api/auth/password')!.body).toEqual({
+      currentPassword: 'old password here',
+      newPassword: 'a brand new passphrase',
+    });
+    expect(await within(form).findByRole('status')).toHaveTextContent(/Password changed/);
+    expect(within(form).getByLabelText('Current password')).toHaveValue('');
+  });
+
+  it('does not send a new password that is too short or does not match', async () => {
+    const calls = base();
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const form = await fill('old password here', 'a brand new passphrase', 'something else entirely');
+    await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/don’t match/);
+    expect(calls.some((c) => c.path === '/api/auth/password')).toBe(false);
+  });
+
+  it('shows a friendly error for a wrong current password', async () => {
+    base({ 'POST /api/auth/password': { __status: 403, body: { code: 'wrong_password', error: 'The current password is incorrect' } } });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const form = await fill('not it at all', 'a brand new passphrase');
+    await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/current password is incorrect/i);
+  });
+});
+
+describe('Settings', () => {
+  it('saves only the changed fields', async () => {
+    const calls = base({ 'PATCH /api/settings': { ...settings, syncIntervalMinutes: 30 } });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const interval = await screen.findByLabelText(/Sync every/);
+    await waitFor(() => expect(interval).toHaveValue(60));
+    await userEvent.clear(interval);
+    await userEvent.type(interval, '30');
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ syncIntervalMinutes: 30 });
+    expect(await screen.findByRole('status')).toHaveTextContent('Settings saved.');
+  });
+
+  it('shows the server’s field errors from a 400', async () => {
+    base({
+      'PATCH /api/settings': reply(400, {
+        code: 'invalid_request',
+        error: 'The request is invalid',
+        issues: [{ path: 'syncIntervalMinutes', message: 'Too small: expected number to be >=15' }],
+      }),
+    });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    const interval = await screen.findByLabelText(/Sync every/);
+    await waitFor(() => expect(interval).toHaveValue(60));
+    await userEvent.clear(interval);
+    await userEvent.type(interval, '5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Too small: expected number to be >=15')).toBeInTheDocument();
+    expect(interval).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('shows a new API key once, then only its masked prefix', async () => {
+    let keys: unknown[] = [];
+    const calls = base({
+      'GET /api/api-keys': () => keys,
+      'POST /api/api-keys': () => {
+        keys = [{ id: 'k1', name: 'Companion', prefix: 'pps_abcd', createdAt: '2026-12-09T12:00:00.000Z', lastUsedAt: null, revokedAt: null }];
+        return reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY });
+      },
+    });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText(KEY)).toBeInTheDocument();
+    expect(screen.getByText(/shown only once/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'Companion' });
+    await userEvent.click(screen.getByRole('button', { name: 'I’ve copied it' }));
+    expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+    const row = (await screen.findByText('Companion')).closest('tr')!;
+    expect(within(row).getByText(/^pps_abcd…$/)).toBeInTheDocument();
+    expect(row.textContent).not.toContain(KEY);
+  });
+
+  it('hides restore from admins', async () => {
+    base({}, admin);
+    renderWithProviders(<Settings />, { route: '/settings' });
+    expect(await screen.findByText('app-2026-12-08.db')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
+  });
+
+  it('restores a backup after explicit confirmation, waits for the restart, then reloads', async () => {
+    const reload = vi.spyOn(browser, 'reload').mockImplementation(() => {});
+    let healthCalls = 0;
+    const calls = base({
+      'POST /api/backups/app-2026-12-08.db/restore': reply(202, { restoring: 'app-2026-12-08.db', restarting: true }),
+      'GET /api/health': () => (++healthCalls < 3 ? reply(503, { code: 'restarting', error: 'x' }) : { status: 'ok', version: '1.2.0' }),
+    });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    await userEvent.click(await screen.findByRole('button', { name: /Restore app-2026-12-08.db/ }));
+    const go = screen.getByRole('button', { name: 'Restore this backup' });
+    expect(go).toBeDisabled();
+    await userEvent.click(screen.getByLabelText(/replaces all current data/));
+    await userEvent.click(go);
+    expect(await screen.findByText(/Restarting…/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ confirm: true });
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(healthCalls).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows the version and an available update', async () => {
+    base({
+      'GET /api/updates': { current: '1.2.0', channel: 'stable', update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } },
+    });
+    renderWithProviders(<Settings />, { route: '/settings' });
+    expect(await screen.findByText(/1\.3\.0 is available/)).toBeInTheDocument();
+    const section = screen.getByRole('region', { name: 'Version and updates' });
+    expect(within(section).getByText('1.2.0')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Release notes/ })).toHaveAttribute('href', 'https://github.com/x/y/releases/tag/v1.3.0');
+  });
+});

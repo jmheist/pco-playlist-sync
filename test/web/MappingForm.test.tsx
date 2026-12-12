@@ -1,0 +1,154 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { MappingForm } from '../../src/web/components/MappingForm';
+import { mockApi, renderWithProviders, reply } from './helpers';
+
+const playlists = [
+  { id: 'p1', name: 'Sunday Worship', public: false, trackCount: 12, imageUrl: null, inUseByMappingId: null },
+  { id: 'p2', name: 'Youth Night', public: true, trackCount: 3, imageUrl: null, inUseByMappingId: null },
+];
+const serviceTypes = [
+  { id: 'st1', name: 'Sunday Morning' },
+  { id: 'st2', name: 'Youth' },
+];
+const plans = [
+  {
+    id: 'pl1',
+    serviceTypeId: 'st1',
+    title: 'Christmas Eve',
+    firstTimeStart: '2026-12-24T23:00:00.000Z',
+    lastTimeEnd: '2026-12-25T00:30:00.000Z',
+    songCount: 6,
+  },
+];
+const created = { mapping: { id: 'm9', name: 'Sunday Worship' }, sync: null };
+
+function base(extra: Record<string, unknown> = {}) {
+  return mockApi({
+    'GET /api/spotify/playlists': playlists,
+    'GET /api/mappings': [],
+    'GET /api/pco/service-types': serviceTypes,
+    'GET /api/pco/service-types/st1/plans': plans,
+    ...extra,
+  });
+}
+
+async function chooseServiceType() {
+  await screen.findByRole('option', { name: 'Sunday Morning' });
+  await userEvent.selectOptions(screen.getByLabelText('Service type'), 'st1');
+}
+
+describe('MappingForm', () => {
+  it('needs the replace confirmation before Save is enabled', async () => {
+    const calls = base({ 'POST /api/mappings': reply(201, created) });
+    const onSaved = vi.fn();
+    renderWithProviders(<MappingForm onSaved={onSaved} />);
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Sunday Worship/ }));
+    const save = screen.getByRole('button', { name: 'Save playlist' });
+    expect(save).toBeDisabled();
+    await userEvent.click(screen.getByLabelText(/Replace the tracks on this playlist/));
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(post.headers['content-type']).toBe('application/json');
+    expect(post.body).toEqual({
+      type: 'setlist',
+      serviceTypeId: 'st1',
+      playlist: { existingId: 'p1' },
+      confirmReplace: true,
+    });
+  });
+
+  it('sends plan, songbook window and a new playlist', async () => {
+    const calls = base({ 'POST /api/mappings': reply(201, created) });
+    renderWithProviders(<MappingForm />);
+    await userEvent.click(screen.getByRole('radio', { name: /Songbook/ }));
+    await chooseServiceType();
+    expect(screen.getByLabelText('Weeks back')).toHaveValue(8);
+    expect(screen.getByLabelText('Weeks ahead')).toHaveValue(4);
+    await userEvent.clear(screen.getByLabelText('Weeks ahead'));
+    await userEvent.type(screen.getByLabelText('Weeks ahead'), '6');
+    await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+    expect(screen.getByLabelText('Playlist name')).toHaveValue('Sunday Morning – Songbook');
+    await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
+      type: 'songbook',
+      serviceTypeId: 'st1',
+      playlist: { create: { name: 'Sunday Morning – Songbook', public: false } },
+      weeksBack: 8,
+      weeksAhead: 6,
+      confirmReplace: false,
+    });
+  });
+
+  it('sends the edited name of a new playlist', async () => {
+    const calls = base({ 'POST /api/mappings': reply(201, created) });
+    renderWithProviders(<MappingForm />);
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+    const name = screen.getByLabelText('Playlist name');
+    await userEvent.clear(name);
+    expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+    await userEvent.type(name, 'Band rehearsal');
+    await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ playlist: { create: { name: 'Band rehearsal', public: false } } });
+  });
+
+  it('asks again after switching to another playlist with tracks', async () => {
+    base();
+    renderWithProviders(<MappingForm />);
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Sunday Worship/ }));
+    await userEvent.click(screen.getByLabelText(/Replace the tracks on this playlist/));
+    const save = screen.getByRole('button', { name: 'Save playlist' });
+    expect(save).toBeEnabled();
+    await userEvent.click(screen.getByRole('radio', { name: /Youth Night/ }));
+    expect(screen.getByText('This will replace the 3 tracks currently on this playlist.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Replace the tracks on this playlist/)).not.toBeChecked();
+    expect(save).toBeDisabled();
+  });
+
+  it('requires a plan for a plan playlist', async () => {
+    const calls = base({ 'POST /api/mappings': reply(201, created) });
+    renderWithProviders(<MappingForm />);
+    await userEvent.click(screen.getByRole('radio', { name: /One plan/ }));
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+    expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+    await screen.findByRole('option', { name: /Christmas Eve/ });
+    await userEvent.selectOptions(screen.getByLabelText('Plan'), 'pl1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ type: 'plan', planId: 'pl1' });
+  });
+
+  it('explains a playlist that is already in use (409)', async () => {
+    base({
+      'GET /api/spotify/playlists': playlists.map((p) => ({ ...p, trackCount: 0 })),
+      'POST /api/mappings': reply(409, { code: 'playlist_in_use', error: 'x', mappingId: 'm1' }),
+    });
+    renderWithProviders(<MappingForm />);
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Youth Night/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already used by another/);
+  });
+
+  it('asks for confirmation when the server says the playlist has tracks (400 confirm_replace_required)', async () => {
+    base({
+      'GET /api/spotify/playlists': playlists.map((p) => ({ ...p, trackCount: 0 })),
+      'POST /api/mappings': reply(400, { code: 'confirm_replace_required', error: 'x', trackCount: 5 }),
+    });
+    renderWithProviders(<MappingForm />);
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Youth Night/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+    expect(await screen.findByText('This will replace the 5 tracks currently on this playlist.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+  });
+});

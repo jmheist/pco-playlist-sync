@@ -1,0 +1,147 @@
+# Shared checks, called by pr.yml, dev.yml and release.yml.
+name: checks
+
+on:
+  workflow_call:
+    inputs:
+      exclude_tag:
+        description: Release tag to ignore when looking for the previous release (the release being cut).
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  compat:
+    name: migration compat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, to find the previous release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Find previous release
+        id: prev
+        env:
+          EXCLUDE_TAG: ${{ inputs.exclude_tag }}
+        run: |
+          tag="$(scripts/ci/latest-release.sh "$EXCLUDE_TAG")"
+          if [ -z "$tag" ]; then
+            echo "No release tag exists yet: skipping the migration compatibility check."
+          else
+            echo "Previous release: $tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Check compat floor against the previous schema version
+        if: steps.prev.outputs.tag != ''
+        env:
+          TAG: ${{ steps.prev.outputs.tag }}
+        run: |
+          prev_schema="$(git ls-tree --name-only "$TAG" migrations/ | grep -Ec '^migrations/[0-9]{4}_.+\.sql$' || true)"
+          echo "Previous release $TAG has schema version $prev_schema"
+          npx tsx scripts/check-compat.ts "$prev_schema"
+      - name: Run the previous release's tests on the new schema
+        if: steps.prev.outputs.tag != ''
+        env:
+          TAG: ${{ steps.prev.outputs.tag }}
+        run: |
+          git worktree add ./prev "$TAG"
+          # Migrate a temp DB with this tree's migrations.
+          npx tsx scripts/ci/migrate-temp-db.ts "$RUNNER_TEMP/template.db"
+          # Older releases do not know TEST_DB_TEMPLATE: use this tree's test DB helper in the old checkout.
+          cp test/helpers/db.ts prev/test/helpers/db.ts
+          cd prev
+          npm ci
+          TEST_DB_TEMPLATE="$RUNNER_TEMP/template.db" npm test -- test/server/sync test/server/routes
+
+  docker:
+    name: docker build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: pps:ci
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,scope=amd64,mode=max
+      - name: Image size must be at most 300 MB
+        run: |
+          size="$(docker image inspect --format '{{.Size}}' pps:ci)"
+          echo "Image size: $size bytes"
+          limit=$((300 * 1000 * 1000))
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::Image is larger than 300 MB ($size bytes)"
+            exit 1
+          fi
+      - name: Smoke test
+        run: |
+          docker run -d --name pps-smoke -p 8888:8888 pps:ci
+          trap 'docker logs --tail 50 pps-smoke || true; docker rm -f pps-smoke >/dev/null 2>&1 || true' EXIT
+          status=""
+          for _ in $(seq 1 60); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' pps-smoke)"
+            [ "$status" = "healthy" ] && break
+            [ "$(docker inspect --format '{{.State.Running}}' pps-smoke)" = "true" ] || { echo "::error::container exited"; exit 1; }
+            sleep 2
+          done
+          [ "$status" = "healthy" ] || { echo "::error::container did not become healthy (status: $status)"; exit 1; }
+          curl -fsS --max-time 5 http://127.0.0.1:8888/api/health
+          echo
+          docker stop pps-smoke

@@ -1,0 +1,329 @@
+import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
+import { audit, type Actor } from '../audit/audit.js';
+import type { Db } from '../db/client.js';
+import { mappings, songMatches, syncRunItems } from '../db/schema.js';
+import type { Settings } from '../settings/settings.js';
+import type { SpotifyClient } from '../spotify/client.js';
+import type { MatchSource, PlanSong, ReviewReason, SpotifyTrack } from '../../shared/types.js';
+import { rankCandidates, searchQueries } from './score.js';
+import { fetchHintTitles } from './videoTitles.js';
+
+export type ResolveCtx = {
+  db: Db;
+  spotify: SpotifyClient;
+  settings: Settings;
+  /** Per sync run: every track fetched or searched. */
+  trackCache: Map<string, SpotifyTrack>;
+  /** Injectable fetch for YouTube hint titles. */
+  fetch?: typeof fetch;
+};
+
+export interface Resolved {
+  track: SpotifyTrack | null;
+  source: MatchSource;
+  needsReview: ReviewReason | null;
+}
+
+export interface ReviewItem {
+  songId: string;
+  arrangementId: string | null;
+  song: PlanSong;
+  current: SpotifyTrack | null;
+  candidates: SpotifyTrack[];
+  reason: ReviewReason;
+  usedBy: { mappingId: string; name: string }[];
+}
+
+export class ExplicitTrackError extends Error {
+  readonly trackIds: string[];
+  constructor(trackIds: string | string[]) {
+    const ids = typeof trackIds === 'string' ? [trackIds] : trackIds;
+    super(
+      `${ids.length === 1 ? 'Track' : 'Tracks'} ${ids.join(', ')} ${ids.length === 1 ? 'is' : 'are'} explicit ` +
+        '(or the explicit flag is unknown) and cannot be used',
+    );
+    this.name = 'ExplicitTrackError';
+    this.trackIds = ids;
+  }
+}
+export class TrackNotFoundError extends Error {
+  constructor(trackId: string) {
+    super(`Spotify track ${trackId} was not found`);
+    this.name = 'TrackNotFoundError';
+  }
+}
+
+const KEEP = 5;
+type Row = typeof songMatches.$inferSelect;
+
+/** Track ID from an open.spotify.com/track/<id> URL or spotify:track:<id> URI; null for anything else. */
+export function parseSpotifyTrackId(value: string): string | null {
+  const v = value.trim();
+  const uri = /^spotify:track:([A-Za-z0-9]+)$/.exec(v);
+  if (uri) return uri[1]!;
+  const url = /^https?:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(v);
+  return url ? url[1]! : null;
+}
+
+/** Normalised id of the song's Spotify link: arrangement links first, then song links. */
+export function pcoSpotifyTrackId(song: Pick<PlanSong, 'links'>): string | null {
+  const spotify = song.links.filter((l) => l.kind === 'spotify');
+  for (const source of ['arrangement', 'song'] as const) {
+    for (const l of spotify) {
+      if (l.source !== source) continue;
+      const id = parseSpotifyTrackId(l.url);
+      if (id) return id;
+    }
+  }
+  return null;
+}
+
+async function getTrack(
+  ctx: { spotify: SpotifyClient; trackCache: Map<string, SpotifyTrack> },
+  id: string,
+): Promise<SpotifyTrack | undefined> {
+  const hit = ctx.trackCache.get(id);
+  if (hit) return hit;
+  const [t] = await ctx.spotify.getTracks([id]);
+  if (!t) return undefined;
+  ctx.trackCache.set(t.id, t);
+  return t;
+}
+
+const isClean = (t: SpotifyTrack | undefined): t is SpotifyTrack => t !== undefined && t.explicit === false;
+
+function findRows(db: Db, songId: string, arrangementId: string | null): { arr: Row | undefined; song: Row | undefined } {
+  const get = (arr: string) =>
+    db
+      .select()
+      .from(songMatches)
+      .where(and(eq(songMatches.pcoSongId, songId), eq(songMatches.pcoArrangementId, arr)))
+      .get();
+  return { arr: arrangementId ? get(arrangementId) : undefined, song: get('') };
+}
+
+function parseTracks(json: string | null): SpotifyTrack[] {
+  if (!json) return [];
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? (v as SpotifyTrack[]).filter((t) => t.explicit === false) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRow(db: Db, key: { songId: string; arrangementId: string }, values: Partial<Row> & { source: MatchSource }): void {
+  const now = new Date();
+  const set = { ...values, updatedAt: now };
+  db.insert(songMatches)
+    .values({ id: crypto.randomUUID(), pcoSongId: key.songId, pcoArrangementId: key.arrangementId, ...set })
+    .onConflictDoUpdate({ target: [songMatches.pcoSongId, songMatches.pcoArrangementId], set })
+    .run();
+}
+
+function clearReview(db: Db, row: Row | undefined): void {
+  if (row?.needsReview) {
+    db.update(songMatches).set({ needsReview: false, reviewReason: null, updatedAt: new Date() }).where(eq(songMatches.id, row.id)).run();
+  }
+}
+
+export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Resolved> {
+  const { db } = ctx;
+  const arrKey = song.arrangementId ?? '';
+  const rows = findRows(db, song.songId, song.arrangementId);
+  const linkId = pcoSpotifyTrackId(song);
+  let pending: ReviewReason | null = null;
+
+  // 1. Manual choice (arrangement first, then song-level).
+  const manual = [rows.arr, rows.song].find((r) => r?.source === 'manual' && r.spotifyTrackId);
+  if (manual) {
+    const changed = linkId !== null && linkId !== (manual.pcoLinkAtChoice ?? null);
+    if (changed) {
+      const linkTrack = await getTrack(ctx, linkId);
+      if (isClean(linkTrack)) {
+        const chosen = await getTrack(ctx, manual.spotifyTrackId!);
+        const candidates = [linkTrack, ...(isClean(chosen) ? [chosen] : [])];
+        db.update(songMatches)
+          .set({
+            needsReview: true,
+            reviewReason: 'pco_link_changed',
+            candidatesJson: JSON.stringify(candidates),
+            songSnapshotJson: JSON.stringify(song),
+            updatedAt: new Date(),
+          })
+          .where(eq(songMatches.id, manual.id))
+          .run();
+        return { track: linkTrack, source: 'pco_link', needsReview: 'pco_link_changed' };
+      }
+      if (linkTrack) pending = 'explicit';
+    }
+    const t = await getTrack(ctx, manual.spotifyTrackId!);
+    if (isClean(t)) {
+      if (!changed) clearReview(db, manual);
+      return { track: t, source: 'manual', needsReview: pending };
+    }
+    pending = 'explicit';
+    // Auto writes never touch a manual row, so flag the manual row itself for review.
+    db.update(songMatches)
+      .set({ needsReview: true, reviewReason: 'explicit', songSnapshotJson: JSON.stringify(song), updatedAt: new Date() })
+      .where(eq(songMatches.id, manual.id))
+      .run();
+  }
+
+  // 2. Spotify link in PCO.
+  if (linkId) {
+    const t = await getTrack(ctx, linkId);
+    if (isClean(t)) {
+      clearReview(db, rows.arr?.source === 'auto' ? rows.arr : rows.song?.source === 'auto' ? rows.song : undefined);
+      return { track: t, source: 'pco_link', needsReview: pending };
+    }
+    if (t) pending = 'explicit';
+  }
+
+  // 3. Previous automatic choice.
+  const auto = [rows.arr, rows.song].find((r) => r?.source === 'auto' && r.spotifyTrackId);
+  if (auto) {
+    const t = await getTrack(ctx, auto.spotifyTrackId!);
+    if (isClean(t)) {
+      return { track: t, source: 'auto', needsReview: (auto.needsReview ? auto.reviewReason : null) ?? pending };
+    }
+    if (t) pending = 'explicit';
+  }
+
+  // 4. Search.
+  const threshold = ctx.settings.get('matchThreshold');
+  const opts = { threshold, margin: ctx.settings.get('closeCallMargin'), keep: KEEP };
+  const hints = await fetchHintTitles(song.links, ctx.fetch);
+  const merged = new Map<string, SpotifyTrack>();
+  let rank = rankCandidates(song, [], hints, opts);
+  for (const query of searchQueries(song, hints)) {
+    for (const t of await ctx.spotify.search(query, 10)) {
+      ctx.trackCache.set(t.id, t);
+      if (!merged.has(t.id)) merged.set(t.id, t);
+    }
+    rank = rankCandidates(song, [...merged.values()], hints, opts);
+    if (rank.needsReview === null && (rank.ranked[0]?.score ?? 0) >= threshold) break;
+  }
+  const top = rank.ranked[0];
+  const reason: ReviewReason | null = top ? (rank.needsReview ?? pending) : (pending ?? 'no_match');
+  const existing = arrKey ? rows.arr : rows.song;
+  if (existing?.source !== 'manual') {
+    writeRow(db, { songId: song.songId, arrangementId: arrKey }, {
+      source: 'auto',
+      spotifyTrackId: top?.track.id ?? null,
+      confidence: top?.score ?? null,
+      needsReview: reason !== null,
+      reviewReason: reason,
+      candidatesJson: JSON.stringify(rank.ranked.map((r) => r.track)),
+      songSnapshotJson: JSON.stringify(song),
+      updatedBy: 'system',
+    });
+  }
+  // 5. No match leaves track null.
+  return { track: top?.track ?? null, source: 'auto', needsReview: reason };
+}
+
+/** Stores a manual choice. `currentLinkTrackId` is the song's current PCO Spotify link (normalised id), if any. */
+export async function chooseMatch(
+  ctx: { db: Db; spotify: SpotifyClient; trackCache?: Map<string, SpotifyTrack> },
+  actor: Actor,
+  songId: string,
+  arrangementId: string | null,
+  trackId: string,
+  currentLinkTrackId: string | null = null,
+): Promise<void> {
+  const id = parseSpotifyTrackId(trackId) ?? trackId.trim();
+  const track = await getTrack({ spotify: ctx.spotify, trackCache: ctx.trackCache ?? new Map() }, id);
+  if (!track) throw new TrackNotFoundError(id);
+  if (!isClean(track)) throw new ExplicitTrackError(id);
+  const key = { songId, arrangementId: arrangementId ?? '' };
+  const before = findRows(ctx.db, songId, arrangementId);
+  const prev = arrangementId ? before.arr : before.song;
+  writeRow(ctx.db, key, {
+    source: 'manual',
+    spotifyTrackId: track.id,
+    confidence: null,
+    needsReview: false,
+    reviewReason: null,
+    pcoLinkAtChoice: currentLinkTrackId,
+    updatedBy: actor.kind === 'user' ? actor.userId : actor.kind === 'api_key' ? actor.keyId : 'system',
+  });
+  audit(ctx.db, {
+    actor,
+    action: 'match.chosen',
+    targetType: 'song_match',
+    targetId: `${songId}:${key.arrangementId}`,
+    before: prev ? { trackId: prev.spotifyTrackId, source: prev.source } : null,
+    after: { trackId: track.id, source: 'manual' },
+  });
+}
+
+type SongKey = { songId: string; arrangementId: string | null };
+
+/** For each enabled, non-frozen mapping: the PCO songs its latest sync run built the desired list from. */
+function latestSongsByMapping(db: Db): { mappingId: string; name: string; songs: SongKey[] }[] {
+  const out: { mappingId: string; name: string; songs: SongKey[] }[] = [];
+  const active = db
+    .select({ id: mappings.id, name: mappings.name })
+    .from(mappings)
+    .where(and(eq(mappings.enabled, true), ne(mappings.state, 'frozen')))
+    .orderBy(mappings.name, mappings.id)
+    .all();
+  for (const m of active) {
+    const latest = db
+      .select({ songsJson: syncRunItems.songsJson })
+      .from(syncRunItems)
+      .where(and(eq(syncRunItems.mappingId, m.id), isNotNull(syncRunItems.songsJson)))
+      .orderBy(desc(syncRunItems.startedAt), desc(sql`rowid`))
+      .limit(1)
+      .get();
+    if (!latest?.songsJson) continue;
+    try {
+      const songs = JSON.parse(latest.songsJson) as unknown;
+      if (Array.isArray(songs)) out.push({ mappingId: m.id, name: m.name, songs: songs as SongKey[] });
+    } catch {
+      // unreadable history: not shown as used
+    }
+  }
+  return out;
+}
+
+/** True if a match row (song-level when `arrangementKey` is '') covers this song key. */
+const covers = (k: SongKey, songId: string, arrangementKey: string): boolean =>
+  k.songId === songId && (arrangementKey === '' || k.arrangementId === arrangementKey);
+
+/** Enabled, non-frozen mappings whose latest sync used the song (a song-level key '' matches any arrangement). */
+export function mappingsUsingSong(db: Db, songId: string, arrangementId: string | null): { mappingId: string; name: string }[] {
+  const arrKey = arrangementId ?? '';
+  return latestSongsByMapping(db)
+    .filter((u) => u.songs.some((k) => covers(k, songId, arrKey)))
+    .map((u) => ({ mappingId: u.mappingId, name: u.name }));
+}
+
+export function listNeedsReview(db: Db): ReviewItem[] {
+  const out: ReviewItem[] = [];
+  const used = latestSongsByMapping(db);
+  for (const r of db.select().from(songMatches).where(eq(songMatches.needsReview, true)).all()) {
+    if (!r.reviewReason || !r.songSnapshotJson) continue;
+    let song: PlanSong;
+    try {
+      song = JSON.parse(r.songSnapshotJson) as PlanSong;
+    } catch {
+      continue;
+    }
+    const candidates = parseTracks(r.candidatesJson);
+    out.push({
+      songId: r.pcoSongId,
+      arrangementId: r.pcoArrangementId === '' ? null : r.pcoArrangementId,
+      song,
+      current: candidates.find((t) => t.id === r.spotifyTrackId) ?? null,
+      candidates,
+      reason: r.reviewReason,
+      // A song-level row (no arrangement) is used by any arrangement of the song.
+      usedBy: used
+        .filter((u) => u.songs.some((k) => covers(k, r.pcoSongId, r.pcoArrangementId)))
+        .map((u) => ({ mappingId: u.mappingId, name: u.name })),
+    });
+  }
+  return out;
+}

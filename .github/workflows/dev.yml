@@ -1,0 +1,115 @@
+name: dev
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  upgrade-test:
+    name: upgrade and rollback test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image under test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: pps:test
+          cache-from: type=gha,scope=amd64
+      - name: Upgrade test against the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(scripts/ci/latest-release.sh)"
+          if [ -z "$tag" ]; then
+            echo "No release tag exists yet: skipping the upgrade test."
+            exit 0
+          fi
+          echo "Latest stable release: $tag"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          PPS_OWNER="$owner" scripts/upgrade-test.sh "${tag#v}" pps:test
+
+  arm64-build:
+    name: arm64 build (QEMU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,scope=arm64,mode=max
+
+  publish-beta:
+    needs: [checks, upgrade-test, arm64-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # pre-release
+      packages: write # push to ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, to find the latest stable release
+      - name: Compute version and image name
+        run: |
+          echo "VERSION=$(scripts/ci/beta-version.sh '${{ github.run_number }}')" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pco-playlist-sync" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:beta
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64
+      - name: GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Idempotent: a re-run of this workflow must not fail on the release it already created.
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "Release v${VERSION} already exists: skipping."
+            exit 0
+          fi
+          gh release create "v${VERSION}" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "v${VERSION}" \
+            --generate-notes

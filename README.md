@@ -1,0 +1,109 @@
+# PCO Playlist Sync
+
+PCO Playlist Sync keeps Spotify playlists up to date from your Planning Center Services plans. Build the plan in Planning Center, and the playlist your team listens to follows along. You run it yourself, on a Mac or on a small server, with Docker.
+
+![The dashboard shows each playlist, when it last synced, and how many songs need a look.](docs/images/dashboard.png)
+
+## What it does
+
+You pick a Planning Center service type (for example "Sunday Morning"). The app reads its plans and builds a Spotify playlist. It looks every song up on Spotify, and it asks a person to check the ones it is not sure about. It repeats this every hour by default, and you can press **Refresh** at any time.
+
+There are three kinds of playlist:
+
+| Kind | What it holds |
+|---|---|
+| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. You can pin it to one future plan. |
+| **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
+| **Plan** | One specific plan, for example Easter or a Night of Worship. It stops syncing after the plan's last service time and stays on Spotify as a keepsake. |
+
+An empty plan never empties a playlist. If next week's plan has no songs yet, the playlist keeps this week's songs until songs are added.
+
+## Our promises
+
+- **Planning Center is read-only.** The app only reads from Planning Center. It never creates, changes or deletes anything there. This is built into the code and checked by tests.
+- **Never explicit.** The app never adds a track that Spotify marks as explicit. If a song only exists in an explicit version, the song is left off and flagged for review.
+- **The app owns its playlists.** The playlists the app manages are replaced to match the plan. If you add or remove a track by hand in Spotify, the app removes your change the next time the plan changes. Use a separate playlist for your own tracks.
+- **Your data stays with you.** Everything is stored in one folder on your machine. Your Planning Center token and Spotify credentials are stored encrypted there (see [SECURITY.md](SECURITY.md)).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Review screen: pick the right Spotify version of a song.](docs/images/review.png) | ![Playlists page: add, edit and pin playlists.](docs/images/playlists.png) |
+| ![Setup: connect Planning Center.](docs/images/setup-pco.png) | ![Setup: Spotify sign-in by paste-back.](docs/images/setup-spotify-paste-back.png) |
+
+The screenshots use made-up demo data.
+
+## What you need
+
+- A computer or server that stays on, running Docker (Docker Desktop or OrbStack on a Mac, or Docker on Linux).
+- A Planning Center account that can see the service types you want. You create a Personal Access Token ([guide](docs/setup-pco.md)).
+- A Spotify **Premium** account to own the Spotify developer app ([guide](docs/setup-spotify.md)). Spotify requires Premium for developer apps. The app cannot check this for you, so it shows a reminder.
+
+## Quick start
+
+### Mac (Docker Desktop or OrbStack)
+
+1. Install [OrbStack](https://orbstack.dev) or Docker Desktop and start it.
+2. Open Terminal and run the installer. It writes a small setup folder in `~/pco-playlist-sync`, starts the app and opens it in your browser:
+
+   ```sh
+   curl -fsSL https://github.com/jmheist/pco-playlist-sync/releases/latest/download/install-mac.sh | bash
+   ```
+
+3. Follow the setup wizard in your browser. You will need your [Planning Center token](docs/setup-pco.md) and a [Spotify developer app](docs/setup-spotify.md).
+
+More detail, including options and doing it by hand: [docs/install-mac.md](docs/install-mac.md).
+
+### Proxmox
+
+On the Proxmox host, as root:
+
+```sh
+curl -fsSL https://github.com/jmheist/pco-playlist-sync/releases/latest/download/install-proxmox.sh | bash
+```
+
+It creates a small Debian container, installs Docker in it and starts the app. It asks four questions and offers a default for each. See [docs/install-proxmox.md](docs/install-proxmox.md). If you already have a Linux machine with Docker, that guide also shows the plain compose route.
+
+## Documentation
+
+- [Set up Planning Center](docs/setup-pco.md)
+- [Set up Spotify](docs/setup-spotify.md)
+- [Install on a Mac](docs/install-mac.md)
+- [Install on Proxmox or Linux](docs/install-proxmox.md)
+- [Upgrade, roll back and recover](docs/upgrade-rollback.md)
+- [Companion and scripting API](docs/companion-api.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+
+## Settings you can change
+
+These are environment variables in the `.env` file next to `compose.yaml`. Most people change none of them.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PPS_VERSION` | `latest` | Which image version to run. See [upgrade and rollback](docs/upgrade-rollback.md). |
+| `PPS_PORT` | `8888` | The port on your machine that the app is published on. |
+| `PUBLIC_URL` | empty | The address people type to reach the app, for example `https://playlists.example.org`. Used for invite links. If it starts with `https://`, it also sets the Spotify redirect address (`<PUBLIC_URL>/callback`). With plain HTTP the Spotify redirect is always `http://127.0.0.1:8888/callback`, whatever port or `PUBLIC_URL` you use. |
+| `TLS_MODE` | `off` | `off` is plain HTTP. `selfsigned` makes the app serve HTTPS with a certificate it generates. `files` serves HTTPS with your own certificate. |
+| `PUBLIC_HOSTNAME` | empty | A host name to put in the self-signed certificate (in addition to `localhost` and the machine's LAN addresses). |
+| `TRUST_PROXY` | off | Set to `true` only if the app sits behind your own reverse proxy. It makes the app believe the proxy's `X-Forwarded-*` headers about client address, protocol and host. It trusts every hop, so never turn it on when people can reach the app directly. |
+| `LOG_LEVEL` | `info` | How much the app writes to its log. |
+| `PORT` | `8888` | The port **inside** the container. Leave this alone and use `PPS_PORT`. |
+| `DATA_DIR` | `/data` | Where the app keeps its data inside the container. Leave this alone. |
+
+Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**.
+
+### HTTPS
+
+- `TLS_MODE=selfsigned`: the app generates a certificate once and keeps it in `<data folder>/tls`. Browsers will warn about it until you trust it. The certificate lists `localhost`, `PUBLIC_HOSTNAME` and the machine's LAN addresses **as they were when it was made**. If the machine's address changes, the certificate is not remade by itself. Delete the `tls` folder inside your data folder and restart the app to make a new one.
+- `TLS_MODE=files`: put `cert.pem` and `key.pem` in `<data folder>/tls` and restart.
+- Behind a reverse proxy, leave `TLS_MODE=off`, set `TRUST_PROXY=true` and set `PUBLIC_URL` to the public address.
+
+## Network calls the app makes
+
+Besides Planning Center and Spotify, the app makes two small calls. It asks GitHub once a day whether a newer release exists (it only shows a notice and never updates itself). It asks YouTube's public oEmbed service (`www.youtube.com/oembed`) for the titles of videos linked in a song's Planning Center attachments, to help match songs; only the video link is sent. Nothing else leaves your machine.
+
+## Licence and trademarks
+
+MIT licence, see [LICENSE](LICENSE). Spotify and Planning Center are trademarks of their owners. This project is not affiliated with, endorsed by or sponsored by either company.

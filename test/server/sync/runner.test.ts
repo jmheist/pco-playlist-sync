@@ -1,0 +1,503 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setupServer } from 'msw/node';
+import { http, HttpResponse } from 'msw';
+import { randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { makeTestDb } from '../../helpers/db.js';
+import { createPcoMock, PCO_MOCK_BASE } from '../../mocks/pco.js';
+import { createSpotifyMock } from '../../mocks/spotify.js';
+import { createPcoClient } from '../../../src/server/pco/client.js';
+import { createPcoHttp, type JsonApiResource } from '../../../src/server/pco/http.js';
+import { createSpotifyClient, type SpotifyClient } from '../../../src/server/spotify/client.js';
+import { createSpotifyAuth } from '../../../src/server/spotify/auth.js';
+import { createSecretStore } from '../../../src/server/secrets/crypto.js';
+import { createSettings } from '../../../src/server/settings/settings.js';
+import { queryAudit } from '../../../src/server/audit/audit.js';
+import { chooseMatch, listNeedsReview } from '../../../src/server/matching/resolve.js';
+import { mappingPlanChoice, mappings, syncRunItems, syncRuns } from '../../../src/server/db/schema.js';
+import type { Db } from '../../../src/server/db/client.js';
+import { syncAll, syncMapping, type SyncCtx } from '../../../src/server/sync/runner.js';
+import type { SpotifyTrack } from '../../../src/shared/types.js';
+
+const pco = createPcoMock();
+const sp = createSpotifyMock();
+const server = setupServer(...pco.handlers, ...sp.handlers);
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => {
+  server.resetHandlers();
+  try {
+    pco.assertNoWrites();
+    sp.assertNoExplicitWrites();
+  } finally {
+    pco.reset(); // keeps violations, so the global guards in test/setup.ts still see them
+    sp.reset();
+  }
+});
+afterAll(() => server.close());
+
+const ST = '100';
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+const SYSTEM = { kind: 'system' } as const;
+
+let db: Db;
+let clock: Date;
+let ctx: SyncCtx;
+
+const pcoClient = createPcoClient(createPcoHttp({ appId: 'a', secret: 'b' }));
+const plainSpotify = () => createSpotifyClient({ getAccessToken: async () => 'tok', sleep: async () => {} });
+
+function makeCtx(spotify: SpotifyClient = plainSpotify()): SyncCtx {
+  const settings = createSettings(db);
+  settings.set('orgTimeZone', 'America/Chicago', SYSTEM);
+  return { db, spotify, settings, trackCache: new Map(), pco: pcoClient, now: () => clock };
+}
+
+beforeEach(() => {
+  db = makeTestDb().db;
+  pco.clearPco();
+  clock = new Date('2026-12-09T12:00:00Z'); // Wednesday
+  ctx = makeCtx();
+});
+
+// ---- PCO / Spotify builders ----
+const track = (id: string, explicit = false): SpotifyTrack => ({
+  id, uri: `spotify:track:${id}`, name: `Song ${id}`, artists: ['Band'], album: 'Album', albumArtUrl: null, durationMs: 1, explicit,
+});
+const tid = (songId: string) => `t${songId}`;
+const uri = (songId: string) => `spotify:track:${tid(songId)}`;
+
+/** Adds a PCO song; `linked` songs carry a Spotify link to a clean catalog track `t<id>`. */
+function ensureSong(songId: string, linked = true) {
+  if (pco.state.songs.some((s) => s.id === songId)) return;
+  pco.state.songs.push({ type: 'Song', id: songId, attributes: { title: `Song ${songId}`, author: null, ccli_number: null } });
+  if (linked) {
+    pco.state.attachments.song[songId] = [
+      { type: 'Attachment', id: `att-${songId}`, attributes: { linked_url: `https://open.spotify.com/track/${tid(songId)}` } },
+    ];
+    sp.state.catalog.push(track(tid(songId)));
+  }
+}
+
+/** Adds a plan with one 90-minute service time starting at `start`. */
+function addPlan(id: string, start: Date, songIds: string[], opts: { st?: string; linked?: boolean } = {}) {
+  const st = opts.st ?? ST;
+  (pco.state.plans[st] ??= []).push({ type: 'Plan', id, attributes: { title: `Plan ${id}`, sort_date: start.toISOString() } });
+  pco.state.planTimes[id] = [
+    {
+      type: 'PlanTime', id: `pt-${id}`,
+      attributes: { time_type: 'service', starts_at: start.toISOString(), ends_at: new Date(start.getTime() + 1.5 * HOUR).toISOString() },
+    },
+  ];
+  setPlanSongs(id, songIds, opts.linked);
+}
+
+function setPlanSongs(planId: string, songIds: string[], linked = true) {
+  pco.state.items[planId] = songIds.map((sid, i): JsonApiResource => {
+    ensureSong(sid, linked);
+    return {
+      type: 'Item', id: `${planId}-i${i}`,
+      attributes: { sequence: i + 1, title: `Song ${sid}`, item_type: 'song' },
+      relationships: { song: { data: { type: 'Song', id: sid } }, arrangement: { data: null } },
+    };
+  });
+}
+
+let created = 0;
+function addMapping(over: Partial<typeof mappings.$inferInsert> & { id: string; type: 'setlist' | 'songbook' | 'plan' }) {
+  const playlistId = over.spotifyPlaylistId ?? `pl-${over.id}`;
+  db.insert(mappings)
+    .values({
+      name: over.id, serviceTypeId: ST, spotifyPlaylistId: playlistId,
+      createdAt: new Date(Date.UTC(2026, 0, 1) + created++ * 1000), ...over,
+    })
+    .run();
+  return playlistId;
+}
+function addPlaylist(id: string, uris: string[] = []) {
+  for (const u of uris) if (!sp.state.catalog.some((c) => c.uri === u)) sp.state.catalog.push(track(u.split(':')[2]!));
+  sp.state.playlists.set(id, { ownerId: sp.state.me.id, name: id, public: false, trackUris: [...uris], snapshotId: 'snap-0' });
+}
+const tracksOf = (playlistId: string) => sp.state.playlists.get(playlistId)!.trackUris;
+const writes = () => sp.state.requests.filter((r) => /^(PUT|POST) .*\/v1\/playlists\/[^/]+\/items/.test(r));
+const mapping = (id: string) => db.select().from(mappings).where(eq(mappings.id, id)).get()!;
+const items = (mappingId: string) => db.select().from(syncRunItems).where(eq(syncRunItems.mappingId, mappingId)).all();
+const audits = (action: string) => queryAudit(db, { action, limit: 100 }).items;
+
+const SUN1 = new Date('2026-12-06T15:00:00Z'); // ended before `clock`
+const SUN2 = new Date('2026-12-13T15:00:00Z');
+const SUN3 = new Date('2026-12-20T15:00:00Z');
+
+describe('setlist', () => {
+  it('syncs the next plan in order; a second run with no PCO change does not write', async () => {
+    addPlan('p1', SUN1, ['1', '2']);
+    addPlan('p2', SUN2, ['3', '4', '5']);
+    addPlan('p3', SUN3, ['6']);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m', ['spotify:track:manual-extra']);
+
+    const summary = await syncAll(ctx, 'manual', SYSTEM);
+    expect(summary.status).toBe('ok');
+    expect(tracksOf('pl-m')).toEqual([uri('3'), uri('4'), uri('5')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'p2', lastSyncedAt: clock });
+    const changed = audits('playlist.changed');
+    expect(changed).toHaveLength(1);
+    expect(changed[0]!.after).toMatchObject({ added: [tid('3'), tid('4'), tid('5')], removed: ['manual-extra'] });
+    expect(audits('sync.run')).toHaveLength(1);
+    expect(db.select().from(syncRuns).all()).toEqual([expect.objectContaining({ status: 'ok', trigger: 'manual' })]);
+    expect(items('m')).toEqual([expect.objectContaining({ result: 'updated' })]);
+
+    const before = writes().length;
+    expect(before).toBe(1);
+    const second = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(writes()).toHaveLength(before);
+    expect(second.results[0]).toMatchObject({ mappingId: 'm', result: 'unchanged' });
+    expect(audits('playlist.changed')).toHaveLength(1);
+  });
+
+  it('keeps the previous tracks while the next plan has no songs, then switches', async () => {
+    addPlan('p2', SUN2, ['3', '4']);
+    addPlan('p3', SUN3, []);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('3'), uri('4')]);
+
+    clock = new Date(SUN2.getTime() + 2 * HOUR); // p2 has ended
+    const n = writes().length;
+    const r = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(writes()).toHaveLength(n);
+    expect(tracksOf('pl-m')).toEqual([uri('3'), uri('4')]);
+    expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs', currentPlanId: 'p2' });
+    expect(r.results[0]).toMatchObject({ result: 'skipped', attentionReason: 'waiting_for_songs' });
+    expect(items('m').at(-1)).toMatchObject({ result: 'skipped', addedJson: '[]', removedJson: '[]' });
+
+    setPlanSongs('p3', ['7']);
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('7')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'p3' });
+  });
+
+  it('keeps the playlist when the current plan is emptied midweek', async () => {
+    addPlan('p2', SUN2, ['3', '4']);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    await syncAll(ctx, 'manual', SYSTEM);
+    setPlanSongs('p2', []);
+    const n = writes().length;
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(writes()).toHaveLength(n);
+    expect(tracksOf('pl-m')).toEqual([uri('3'), uri('4')]);
+    expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs', currentPlanId: 'p2' });
+  });
+
+  it("keeps last week's songs while the next plan's songs are all unmatched, then switches once one matches", async () => {
+    addPlan('p2', SUN2, ['3', '4']);
+    addPlan('p3', SUN3, ['u'], { linked: false });
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    await syncAll(ctx, 'manual', SYSTEM);
+
+    clock = new Date(SUN2.getTime() + 2 * HOUR);
+    const n = writes().length;
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(writes()).toHaveLength(n);
+    expect(tracksOf('pl-m')).toEqual([uri('3'), uri('4')]);
+    expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs', currentPlanId: 'p2' });
+    expect(listNeedsReview(db).find((r) => r.songId === 'u')).toMatchObject({ reason: 'no_match', usedBy: [{ mappingId: 'm', name: 'm' }] });
+
+    pco.state.attachments.song['u'] = [
+      { type: 'Attachment', id: 'att-u', attributes: { linked_url: `https://open.spotify.com/track/${tid('u')}` } },
+    ];
+    sp.state.catalog.push(track(tid('u')));
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('u')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'p3' });
+  });
+
+  it('marks choose_plan for same-day duplicates without a choice, and uses the stored choice', async () => {
+    addPlan('a', SUN2, ['1']);
+    addPlan('b', new Date(SUN2.getTime() + 2 * HOUR), ['2']);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m', [uri('9')]);
+    const r = await syncAll(ctx, 'manual', SYSTEM);
+    expect(r.results[0]).toMatchObject({ result: 'skipped', attentionReason: 'choose_plan', candidatePlanIds: ['a', 'b'] });
+    expect(tracksOf('pl-m')).toEqual([uri('9')]);
+    expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'choose_plan' });
+
+    db.insert(mappingPlanChoice).values({ mappingId: 'm', planDate: '2026-12-13', chosenPlanId: 'b' }).run();
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-m')).toEqual([uri('2')]);
+    expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'b' });
+  });
+
+  it('releases an ended pin (audited as system) and rolls to the next plan', async () => {
+    addPlan('p2', SUN2, ['3']);
+    addMapping({ id: 'm', type: 'setlist', pinnedPlanId: 'p1-gone' });
+    addPlaylist('pl-m');
+    await syncAll(ctx, 'manual', { kind: 'user', userId: 'u1' });
+    expect(mapping('m')).toMatchObject({ pinnedPlanId: null, currentPlanId: 'p2', state: 'ok' });
+    const pinned = audits('mapping.pinned');
+    expect(pinned).toHaveLength(1);
+    expect(pinned[0]).toMatchObject({ actor: { kind: 'system' }, targetId: 'm', before: { pinnedPlanId: 'p1-gone' }, after: { pinnedPlanId: null } });
+  });
+
+  it('queries plans from one day back to 90 days ahead', async () => {
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    await syncAll(ctx, 'manual', SYSTEM);
+    const list = pco.state.requests.find((u) => /\/service_types\/100\/plans\?/.test(u))!;
+    // listPlans subtracts one more day of slack for `filter=after`.
+    expect(new URL(list).searchParams.get('after')).toBe(new Date(clock.getTime() - 2 * DAY).toISOString());
+    expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'no_upcoming' });
+  });
+});
+
+describe('songbook', () => {
+  it('adds new songs, removes aged-out ones, newest plan first, and logs the diff', async () => {
+    addPlan('old', new Date(clock.getTime() - 6 * WEEK), ['9', '1']);
+    addPlan('recent', new Date(clock.getTime() - 1 * WEEK), ['1', '2']);
+    addPlan('next', SUN2, ['3', '1']);
+    addMapping({ id: 'sb', type: 'songbook' });
+    addPlaylist('pl-sb');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-sb')).toEqual([uri('3'), uri('1'), uri('2'), uri('9')]);
+
+    clock = new Date(clock.getTime() + 3 * WEEK); // "old" is now 9 weeks back
+    addPlan('later', new Date(clock.getTime() + 2 * DAY), ['4']);
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(tracksOf('pl-sb')).toEqual([uri('4'), uri('3'), uri('1'), uri('2')]);
+    const last = items('sb').at(-1)!;
+    expect(last.result).toBe('updated');
+    expect(JSON.parse(last.addedJson!)).toEqual([tid('4')]);
+    expect(JSON.parse(last.removedJson!)).toEqual([tid('9')]);
+    expect(audits('playlist.changed')[0]!.after).toMatchObject({ added: [tid('4')], removed: [tid('9')] });
+    expect(mapping('sb')).toMatchObject({ state: 'ok', currentPlanId: null });
+  });
+
+  it('writes a 250-song songbook in chunks of 100', { timeout: 30_000 }, async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `s${i}`);
+    addPlan('big', SUN2, ids);
+    addMapping({ id: 'sb', type: 'songbook' });
+    addPlaylist('pl-sb');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-sb')).toEqual(ids.map(uri));
+    expect(writes().map((w) => w.split(' ')[0])).toEqual(['PUT', 'POST', 'POST']);
+  });
+});
+
+describe('plan playlist', () => {
+  it('syncs until the plan ends, then freezes and is skipped afterwards', async () => {
+    addPlan('easter', SUN2, ['1', '2']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'easter' });
+    addPlaylist('pl-pp');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('1'), uri('2')]);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'easter' });
+
+    clock = new Date(SUN2.getTime() + 2 * HOUR);
+    setPlanSongs('easter', ['3']);
+    const n = writes().length;
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(mapping('pp')).toMatchObject({ state: 'frozen', attentionReason: null });
+    expect(tracksOf('pl-pp')).toEqual([uri('1'), uri('2')]);
+    expect(writes()).toHaveLength(n);
+
+    const pcoCalls = pco.state.requests.length;
+    const itemCount = items('pp').length;
+    const r = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(r.results).toEqual([]);
+    expect(pco.state.requests).toHaveLength(pcoCalls);
+    expect(items('pp')).toHaveLength(itemCount);
+    expect(await syncMapping(ctx, 'pp', 'manual', SYSTEM)).toMatchObject({ result: 'skipped', state: 'frozen' });
+    expect(pco.state.requests).toHaveLength(pcoCalls);
+  });
+
+  it('a plan whose songs all fail to resolve keeps its playlist', async () => {
+    addPlan('night', SUN2, ['u1', 'u2'], { linked: false });
+    addMapping({ id: 'pp', type: 'plan', planId: 'night' });
+    addPlaylist('pl-pp', [uri('5')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(writes()).toEqual([]);
+    expect(tracksOf('pl-pp')).toEqual([uri('5')]);
+    expect(mapping('pp')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs', currentPlanId: null });
+  });
+
+  it('an empty plan never empties its playlist', async () => {
+    addPlan('night', SUN2, []);
+    addMapping({ id: 'pp', type: 'plan', planId: 'night' });
+    addPlaylist('pl-pp', [uri('5')]);
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-pp')).toEqual([uri('5')]);
+    expect(mapping('pp')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs' });
+  });
+});
+
+describe('explicit guard', () => {
+  it('a stored manual match that became explicit is never written and the song is flagged', async () => {
+    ensureSong('1', false);
+    ensureSong('x', false);
+    addPlan('p2', SUN2, ['c', '1', 'x']); // 'c' is a clean linked song, so a write happens
+    sp.state.catalog.push({ ...track('man'), name: 'Manual pick' });
+    await chooseMatch({ db, spotify: ctx.spotify }, SYSTEM, 'x', null, 'man');
+    sp.state.catalog = sp.state.catalog.map((t) => (t.id === 'man' ? { ...t, explicit: true } : t));
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(writes()).toHaveLength(1);
+    expect(tracksOf('pl-m')).not.toContain('spotify:track:man');
+    expect(tracksOf('pl-m')).toEqual([uri('c')]);
+    const review = listNeedsReview(db);
+    const flagged = review.find((r) => r.songId === 'x');
+    expect(flagged).toMatchObject({ reason: 'explicit', usedBy: [{ mappingId: 'm', name: 'm' }] });
+    // the unmatched song is skipped and stays flagged too
+    expect(review.find((r) => r.songId === '1')).toMatchObject({ reason: 'no_match', usedBy: [{ mappingId: 'm', name: 'm' }] });
+  });
+});
+
+describe('Review Focus', () => {
+  it('RF1: refresh fails mid-run -> no writes after the failure, all mappings connection_broken, audited', async () => {
+    const secrets = createSecretStore(db, randomBytes(32));
+    secrets.set('spotify.clientId', 'cid');
+    secrets.set('spotify.refreshToken', 'refresh-0');
+    secrets.set('spotify.accessToken', 'access-0');
+    secrets.set('spotify.accessTokenExpiresAt', String(Date.now() + 10 * HOUR));
+    sp.state.validToken = 'access-0';
+    const auth = createSpotifyAuth({ db, secrets });
+    const spotify = createSpotifyClient({
+      getAccessToken: auth.getAccessToken,
+      forceRefresh: auth.forceRefresh,
+      sleep: async () => {},
+      fetch: async (input, init) => {
+        const res = await fetch(input, init);
+        if (init?.method === 'PUT' && String(input).endsWith('/items')) {
+          sp.state.validToken = 'revoked'; // sign-in revoked right after the first write
+          sp.state.failRefresh = true;
+        }
+        return res;
+      },
+    });
+    ctx = makeCtx(spotify);
+    addPlan('p2', SUN2, ['1', '2']);
+    for (const id of ['m1', 'm2', 'm3']) {
+      addMapping({ id, type: 'setlist' });
+      addPlaylist(`pl-${id}`);
+    }
+    const summary = await syncAll(ctx, 'schedule', SYSTEM);
+
+    expect(writes()).toHaveLength(1);
+    expect(tracksOf('pl-m1')).toEqual([uri('1'), uri('2')]);
+    expect(tracksOf('pl-m2')).toEqual([]);
+    expect(tracksOf('pl-m3')).toEqual([]);
+    const failedAt = sp.state.requests.findIndex((r) => r.includes('/v1/playlists/pl-m2'));
+    expect(sp.state.requests.slice(failedAt).filter((r) => !r.startsWith('GET'))).toEqual([]);
+    expect(sp.state.requests.some((r) => r.includes('pl-m3'))).toBe(false);
+    for (const id of ['m1', 'm2', 'm3']) {
+      expect(mapping(id)).toMatchObject({ state: 'needs_attention', attentionReason: 'connection_broken' });
+    }
+    expect(audits('connection.spotify_broken')).toHaveLength(1);
+    expect(summary.status).toBe('error');
+    expect(db.select().from(syncRuns).get()).toMatchObject({ status: 'error' });
+    expect(audits('sync.run')).toHaveLength(1);
+  });
+
+  it('RF2: a deleted Spotify playlist marks only that mapping playlist_missing; others still sync', async () => {
+    addPlan('p2', SUN2, ['1', '2']);
+    addMapping({ id: 'gone', type: 'setlist' }); // its playlist is not on Spotify
+    addMapping({ id: 'fine', type: 'setlist' });
+    addPlaylist('pl-fine');
+    const summary = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(mapping('gone')).toMatchObject({ state: 'needs_attention', attentionReason: 'playlist_missing' });
+    expect(mapping('fine')).toMatchObject({ state: 'ok', attentionReason: null });
+    expect(tracksOf('pl-fine')).toEqual([uri('1'), uri('2')]);
+    expect(summary.status).toBe('partial');
+    expect(items('gone')).toEqual([expect.objectContaining({ result: 'error' })]);
+
+    addPlaylist('pl-gone'); // recreated: recovers on the next sync
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(mapping('gone')).toMatchObject({ state: 'ok', attentionReason: null });
+  });
+
+  it('RF3: a song at positions 2 and 5 appears twice in the setlist and once in the songbook', async () => {
+    addPlan('p2', SUN2, ['a', 'X', 'b', 'c', 'X']);
+    addMapping({ id: 'set', type: 'setlist' });
+    addMapping({ id: 'book', type: 'songbook' });
+    addPlaylist('pl-set');
+    addPlaylist('pl-book');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(tracksOf('pl-set')).toEqual([uri('a'), uri('X'), uri('b'), uri('c'), uri('X')]);
+    expect(tracksOf('pl-book')).toEqual([uri('a'), uri('X'), uri('b'), uri('c')]);
+  });
+});
+
+describe('errors and recovery', () => {
+  it('Spotify unavailable fails that mapping with sync_error, the next mapping still syncs, recovery next run', async () => {
+    addPlan('p2', SUN2, ['1']);
+    addPlan('other', SUN2, ['2'], { st: '200' });
+    addMapping({ id: 'm1', type: 'setlist' });
+    addMapping({ id: 'm2', type: 'setlist', serviceTypeId: '200' });
+    addPlaylist('pl-m1');
+    addPlaylist('pl-m2');
+    sp.state.rateLimitNext = 4; // m1's first Spotify call exhausts its 429 retries
+    const r = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(mapping('m1')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(mapping('m2')).toMatchObject({ state: 'ok' });
+    expect(tracksOf('pl-m2')).toEqual([uri('2')]);
+    expect(r.status).toBe('partial');
+    expect(items('m1')[0]!.error).toMatch(/rate limit/i);
+
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(mapping('m1')).toMatchObject({ state: 'ok', attentionReason: null });
+    expect(tracksOf('pl-m1')).toEqual([uri('1')]);
+  });
+
+  it('a PCO auth failure stops the run and marks mappings sync_error without touching Spotify', async () => {
+    server.use(http.get(`${PCO_MOCK_BASE}/services/v2/service_types/:st/plans`, () => new HttpResponse(null, { status: 401 })));
+    addMapping({ id: 'm1', type: 'setlist' });
+    addMapping({ id: 'm2', type: 'songbook' });
+    addPlaylist('pl-m1');
+    addPlaylist('pl-m2');
+    const r = await syncAll(ctx, 'schedule', SYSTEM);
+    expect(r.status).toBe('error');
+    expect(mapping('m1')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(mapping('m2')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(items('m2')).toEqual([]); // never attempted
+    expect(sp.state.requests).toEqual([]);
+  });
+
+  it('disabled mappings are not synced', async () => {
+    addPlan('p2', SUN2, ['1']);
+    addMapping({ id: 'm', type: 'setlist', enabled: false });
+    addPlaylist('pl-m');
+    expect((await syncAll(ctx, 'manual', SYSTEM)).results).toEqual([]);
+    expect(tracksOf('pl-m')).toEqual([]);
+  });
+});
+
+describe('mutex', () => {
+  it('concurrent syncAll calls run once', async () => {
+    addPlan('p2', SUN2, ['1']);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    const a = syncAll(ctx, 'manual', SYSTEM);
+    const b = syncAll(ctx, 'api', SYSTEM);
+    expect(b).toBe(a);
+    await Promise.all([a, b]);
+    expect(db.select().from(syncRuns).all()).toHaveLength(1);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('syncMapping queues behind a running syncAll', async () => {
+    addPlan('p2', SUN2, ['1']);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    const all = syncAll(ctx, 'schedule', SYSTEM);
+    const one = syncMapping(ctx, 'm', 'manual', { kind: 'user', userId: 'u1' });
+    const [, single] = await Promise.all([all, one]);
+    expect(single).toMatchObject({ mappingId: 'm', result: 'unchanged' });
+    expect(writes()).toHaveLength(1);
+    expect(db.select().from(syncRuns).all()).toHaveLength(2);
+  });
+});

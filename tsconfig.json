@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src",
+    "test",
+    "vitest.config.ts",
+    "vitest.contract.config.ts",
+    "scripts/**/*.ts",
+    "vite.config.ts",
+    "eslint.config.js",
+    "e2e",
+    "playwright.config.ts"
+  ],
+  "exclude": [
+    "src/web",
+    "test/web"
+  ]
+}
