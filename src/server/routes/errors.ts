@@ -1,7 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { AuthError, type AuthErrorCode } from '../auth/errors.js';
-import { PcoAuthError, PcoHttpError } from '../pco/http.js';
+import { PcoAuthError, PcoHttpError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { PcoNotConnectedError } from '../services.js';
 import { SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
 import { SpotifyApiError } from '../spotify/client.js';
@@ -63,6 +63,11 @@ export function registerErrorHandler(app: FastifyInstance): void {
     }
     if (err instanceof PcoAuthError) {
       return reply.code(409).send(body('pco_reconnect_required', 'Planning Center rejected the stored credentials'));
+    }
+    if (err instanceof PcoVersionUnsupportedError) {
+      return reply
+        .code(502)
+        .send(body('pco_version_unsupported', 'Planning Center no longer supports the API version this release uses; update the app'));
     }
     if (err instanceof PcoHttpError) {
       return reply.code(502).send(body('pco_unavailable', 'Planning Center is unavailable; try again shortly'));

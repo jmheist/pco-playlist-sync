@@ -113,6 +113,17 @@ describe('Dashboard', () => {
     expect(within(banner).getByRole('link', { name: /Reconnect Planning Center/ })).toHaveAttribute('href', '/setup');
   });
 
+  it('tells people to update the app, not to reconnect, when Planning Center retired the API version', async () => {
+    const c = conns();
+    base({ 'GET /api/connections': { ...c, pco: { connected: true, orgName: 'Grace Church', needsReconnect: false, versionUnsupported: true } } });
+    renderWithProviders(<Dashboard />);
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent(/retired the version of its API/);
+    expect(banner).toHaveTextContent('docker compose pull && docker compose up -d');
+    expect(banner).toHaveTextContent(/don’t need a new Planning Center token/);
+    expect(within(banner).queryByRole('link', { name: /Reconnect/ })).not.toBeInTheDocument();
+  });
+
   it('shows an update banner only when an update exists', async () => {
     base();
     const { unmount } = renderWithProviders(<Dashboard />);

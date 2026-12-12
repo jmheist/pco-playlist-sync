@@ -242,8 +242,9 @@ function PcoStep({ conns, onDone }: { conns: Connections | undefined; onDone: ()
         ) : (
           'Planning Center’s developer page'
         )}
-        , create a token under <strong>Personal Access Tokens</strong> (keep the default versions), and paste its
-        application ID and secret here. The app only ever reads from Planning Center.
+        , create a token under <strong>Personal Access Tokens</strong>, and paste its application ID and secret here. The
+        token’s version settings don’t matter: the app always asks for the version it was built for. It only ever reads
+        from Planning Center. Replacing the token later keeps all your playlists and their links.
       </p>
       <div className="field">
         <label htmlFor="pco-app">Application ID</label>

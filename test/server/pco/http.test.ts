@@ -9,7 +9,10 @@ import {
   PcoHttpError,
   PcoRateLimitError,
   PcoWriteRefusedError,
+  PcoVersionUnsupportedError,
+  PCO_API_VERSION,
   PCO_TOKEN_PAGE_URL,
+  PCO_USER_AGENT,
 } from '../../../src/server/pco/http.js';
 
 const BASE = 'https://api.planningcenteronline.com';
@@ -99,6 +102,47 @@ describe('createPcoHttp', () => {
     expect(err).toBeInstanceOf(PcoAuthError);
     expect(String(err.message)).not.toContain('sekret-abc');
     expect(String(err.message)).not.toContain('app-id-xyz');
+  });
+
+  it('pins the API version and identifies the app on every request', async () => {
+    const seen: { version: string | null; agent: string | null }[] = [];
+    server.use(
+      http.get(`${BASE}/services/v2/x`, ({ request }) => {
+        seen.push({ version: request.headers.get('x-pco-api-version'), agent: request.headers.get('user-agent') });
+        return HttpResponse.json({ data: [] });
+      }),
+    );
+    await createPcoHttp(creds).get('/services/v2/x');
+    expect(seen).toEqual([{ version: '2018-11-01', agent: PCO_USER_AGENT }]);
+    expect(PCO_API_VERSION).toBe('2018-11-01');
+    expect(PCO_USER_AGENT).toMatch(/^PCO Playlist Sync \(https:\/\/github\.com\//);
+  });
+
+  it('400 unsupported_version_error throws PcoVersionUnsupportedError (a PcoHttpError, not an auth error)', async () => {
+    server.use(
+      http.get(`${BASE}/services/v2/x`, () =>
+        HttpResponse.json({ errors: [{ status: '400', code: 'unsupported_version_error', title: 'Unsupported Version' }] }, { status: 400 }),
+      ),
+    );
+    const err = await createPcoHttp(creds).get('/services/v2/x').catch((e) => e);
+    expect(err).toBeInstanceOf(PcoVersionUnsupportedError);
+    expect(err).toBeInstanceOf(PcoHttpError);
+    expect(err).not.toBeInstanceOf(PcoAuthError);
+    expect(err.message).toContain('2018-11-01');
+    expect(err.message).toContain('Update PCO Playlist Sync');
+  });
+
+  it('any other 400 stays a plain PcoHttpError, even with an unreadable body', async () => {
+    for (const res of [
+      () => HttpResponse.json({ errors: [{ code: 'something_else' }] }, { status: 400 }),
+      () => new HttpResponse('not json', { status: 400 }),
+    ]) {
+      server.use(http.get(`${BASE}/services/v2/x`, res));
+      const err = await createPcoHttp(creds).get('/services/v2/x').catch((e) => e);
+      expect(err).toBeInstanceOf(PcoHttpError);
+      expect(err).not.toBeInstanceOf(PcoVersionUnsupportedError);
+      expect(err.status).toBe(400);
+    }
   });
 
   it('other non-2xx throws PcoHttpError with status', async () => {

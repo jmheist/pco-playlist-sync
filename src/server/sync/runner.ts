@@ -1,7 +1,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { audit, type Actor } from '../audit/audit.js';
 import { mappings, syncRunItems, syncRuns } from '../db/schema.js';
-import { PcoAuthError } from '../pco/http.js';
+import { PcoAuthError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { SpotifyAuthBrokenError } from '../spotify/auth.js';
 import type { AttentionReason, MappingState, SyncedSong } from '../../shared/types.js';
 import { applyPlaylist, PlaylistMissingError } from './apply.js';
@@ -166,7 +166,7 @@ async function runOne(
     const fatal: Fatal | undefined =
       e instanceof SpotifyAuthBrokenError
         ? { reason: 'connection_broken', message: message(e) }
-        : e instanceof PcoAuthError
+        : e instanceof PcoAuthError || e instanceof PcoVersionUnsupportedError
           ? { reason: 'sync_error', message: message(e) }
           : undefined;
     const reason: AttentionReason = fatal?.reason ?? (e instanceof PlaylistMissingError ? 'playlist_missing' : 'sync_error');

@@ -133,6 +133,14 @@ Release 1.5 can drop the column safely because release 1.4's code already ignore
 - CI enforces the rule: `scripts/check-compat.ts` fails if this release's floor is above the previous release's schema version, because that would make the one-version rollback impossible. If you really need a breaking change, split it across two releases as above.
 - Every migration run is preceded by an automatic backup.
 
+## Planning Center API version
+
+Every Planning Center request sends `X-PCO-API-Version: 2018-11-01` (`PCO_API_VERSION` in `src/server/pco/http.ts`). The header overrides whatever version the user's token is set to, so the app always gets the response shapes it was written for.
+
+- **Finding out early.** Planning Center announces breaking changes on its [API News mailing list](http://eepurl.com/jempmE); a maintainer should be subscribed. The nightly contract test reads the real API with the pinned version, so a retired version fails the nightly run (and blocks the next `dev` into `main` promotion) before users see it.
+- **What users see if it happens anyway.** Planning Center answers `400 unsupported_version_error`. The app raises `PcoVersionUnsupportedError`, stops the sync run without writing to Spotify, and the dashboard tells people to update the app. Credentials and mappings are untouched.
+- **Moving to a newer version.** Read Planning Center's changelog for Services between the two versions, change `PCO_API_VERSION`, update the fixtures in `test/fixtures/pco/` and the parsing in `src/server/pco/client.ts` for anything that changed, and run the contract tests against a real account. Ship it as a normal release; mention it in the release notes.
+
 ## Adding or recording fixtures
 
 Mock data lives in `test/fixtures/`:

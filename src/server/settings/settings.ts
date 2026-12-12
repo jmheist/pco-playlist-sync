@@ -21,6 +21,8 @@ export const SETTING_SCHEMAS = {
   orgTimeZone: z.string().refine(validTimeZone, 'must be a valid IANA time zone'),
   setupComplete: z.boolean(),
   updateChannel: z.enum(['stable', 'beta']),
+  /** The Planning Center organization every mapping's IDs belong to. Set by the app, never edited directly. */
+  pcoOrgId: z.string().min(1).nullable(),
 };
 
 export type SettingsMap = { [K in keyof typeof SETTING_SCHEMAS]: z.infer<(typeof SETTING_SCHEMAS)[K]> };
@@ -34,6 +36,7 @@ export const SETTING_DEFAULTS: SettingsMap = {
   orgTimeZone: 'UTC',
   setupComplete: false,
   updateChannel: 'stable',
+  pcoOrgId: null,
 };
 
 export interface Settings {
