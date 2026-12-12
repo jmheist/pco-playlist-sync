@@ -3,6 +3,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import type { MatchSource } from '../../shared/types';
 import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
 import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
@@ -428,9 +429,14 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
   return (
     <article className="card" id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
       <header className="card-head">
-        <h2 id={`pl-${m.id}`} className="card-title">
-          {m.name}
-        </h2>
+        <div>
+          <p className="kicker">
+            {TYPE_LABELS[m.type]} · {m.serviceTypeName ?? 'Unknown service type'}
+          </p>
+          <h2 id={`pl-${m.id}`} className="card-title">
+            {m.name}
+          </h2>
+        </div>
         <span className={`tag tag-${state.tone}`}>{state.label}</span>
       </header>
       <dl className="facts">
@@ -518,16 +524,16 @@ export function Playlists() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Playlists</h1>
-        <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
-          {adding ? 'Close' : 'Add a playlist'}
-        </button>
-      </div>
-      <p className="muted">
-        Each playlist follows a Planning Center service type or plan. The app owns these playlists: tracks added by hand on Spotify are removed at
-        the next change.
-      </p>
+      <PageHeader
+        kicker={mappings.isSuccess ? `Spotify · ${plural(mappings.data.length, 'playlist')}` : 'Spotify'}
+        title="Playlists"
+        lede="Each playlist follows a Planning Center service type or plan. The app owns these playlists: tracks added by hand on Spotify are removed at the next change."
+        action={
+          <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
+            {adding ? 'Close' : 'Add a playlist'}
+          </button>
+        }
+      />
       {message && (
         <p className="ok" role="status">
           {message}

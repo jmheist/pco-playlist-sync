@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, friendlyError, type Connections, type Mapping, type SetupStatus, type SpotifyStart } from '../api';
+import { Brand } from '../components/Brand';
+import { Footer } from '../components/Footer';
 import { browser } from '../browser';
 import { CopyText } from '../components/CopyText';
 import { ConfirmAction } from '../components/ConfirmAction';
@@ -97,7 +99,7 @@ export function Setup() {
   return (
     <div className="setup">
       <header className="setup-head">
-        <p className="brand">PCO Playlist Sync</p>
+        <Brand on="page" as="kicker" />
         <h1 className="setup-title">Set up</h1>
         <p className="lede">Connect Planning Center and Spotify, then choose which services become playlists.</p>
       </header>
@@ -137,6 +139,7 @@ export function Setup() {
           {body}
         </section>
       </div>
+      <Footer />
     </div>
   );
 }

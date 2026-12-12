@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, friendlyError, setUnauthorizedHandler } from './api';
+import { Brand } from './components/Brand';
+import { Footer } from './components/Footer';
 import { Nav } from './components/Nav';
+import { PageHeader } from './components/PageHeader';
 import { AcceptInvite } from './pages/AcceptInvite';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
@@ -79,11 +82,11 @@ function Shell() {
       </a>
       <header className="topbar">
         <Link to="/" className="brand">
-          PCO Playlist Sync
+          <Brand on="topBar" />
         </Link>
         <Nav />
         <div className="account">
-          <span className="muted small">{me.data?.email}</span>
+          <span className="account-email">{me.data?.email}</span>
           <button type="button" className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Sign out
           </button>
@@ -92,6 +95,7 @@ function Shell() {
       <main id="main" className="page" tabIndex={-1}>
         <Outlet />
       </main>
+      <Footer />
     </div>
   );
 }
@@ -99,7 +103,7 @@ function Shell() {
 function NotFound() {
   return (
     <>
-      <h1>Page not found</h1>
+      <PageHeader kicker="Not found" title="Page not found" />
       <p>
         There’s nothing at this address. <Link to="/">Go to the dashboard</Link>
       </p>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, friendlyError, type UserRow } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
 import { formatDate, formatDateTime } from '../format';
@@ -117,10 +118,11 @@ export function Users() {
 
   return (
     <>
-      <h1>Users</h1>
-      <p className="muted">
-        Everyone here can manage playlists and settings. Only the owner can remove people, reset passwords or hand over ownership.
-      </p>
+      <PageHeader
+        kicker="Team"
+        title="Users"
+        lede="Everyone here can manage playlists and settings. Only the owner can remove people, reset passwords or hand over ownership."
+      />
       {message && (
         <p className={message.error ? 'error' : 'ok'} role={message.error ? 'alert' : 'status'}>
           {message.text}

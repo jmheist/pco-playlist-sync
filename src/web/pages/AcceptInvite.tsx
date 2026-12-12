@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, friendlyError } from '../api';
+import { Brand } from '../components/Brand';
+import { Footer } from '../components/Footer';
 import { PasswordFields, passwordProblem } from '../components/PasswordFields';
 
 export function AcceptInvite() {
@@ -30,7 +32,12 @@ export function AcceptInvite() {
 
   let body;
   if (invite.isPending) body = <p className="muted">Checking the invite…</p>;
-  else if (invite.isError) body = <p className="error" role="alert">{friendlyError(invite.error)}</p>;
+  else if (invite.isError)
+    body = (
+      <p className="error" role="alert">
+        {friendlyError(invite.error)}
+      </p>
+    );
   else if (!invite.data.valid)
     body = (
       <>
@@ -63,12 +70,15 @@ export function AcceptInvite() {
     );
 
   return (
-    <div className="auth">
-      <div className="auth-card">
-        <p className="brand">PCO Playlist Sync</p>
-        <h1>Join as an admin</h1>
-        {body}
+    <div className="auth-page">
+      <div className="auth">
+        <div className="auth-card">
+          <Brand on="page" as="kicker" />
+          <h1>Join as an admin</h1>
+          {body}
+        </div>
       </div>
+      <Footer />
     </div>
   );
 }

@@ -25,7 +25,12 @@ export function logoFor(entry: ThemeEntry, bg: Hex): string | null {
   return (dark ? (logos.dark ?? logos.light) : (logos.light ?? logos.dark)) || null;
 }
 
-export function BrandLogo({ entry, bg }: { entry: ThemeEntry; bg: Hex }) {
-  const src = logoFor(entry, bg);
+export function BrandLogo({ entry, bg }: { entry: ThemeEntry | null; bg: Hex }) {
+  const src = entry ? logoFor(entry, bg) : null;
   return src ? <img className="brand-logo" src={src} alt="" /> : <AppMark />;
+}
+
+/** The name shown beside the logo: the app's own for Default, otherwise the theme's. */
+export function brandName(entry: ThemeEntry | null): string {
+  return !entry || entry.id === 'default' ? 'PCO Playlist Sync' : entry.theme.name;
 }

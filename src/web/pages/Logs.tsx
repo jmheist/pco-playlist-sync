@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import { AUDIT_ACTIONS } from '../../shared/types';
 import { api, friendlyError, type AuditEntry, type AuditFilters, type SyncRun } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { formatDateTime, plural } from '../format';
 
 const TRIGGERS: Record<string, string> = { schedule: 'Scheduled', manual: 'Manual', api: 'API key' };
@@ -293,7 +294,7 @@ function AuditLog() {
 export function Logs() {
   return (
     <>
-      <h1>Logs</h1>
+      <PageHeader kicker="Activity" title="Logs" />
       <section className="panel" aria-labelledby="logs-runs">
         <h2 id="logs-runs">Sync runs</h2>
         <SyncRuns />

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
@@ -550,7 +551,7 @@ export function Settings() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   return (
     <>
-      <h1>Settings</h1>
+      <PageHeader kicker="Admin" title="Settings" />
       <section className="panel" aria-labelledby="set-sync">
         <h2 id="set-sync">Sync and matching</h2>
         <GeneralSettings />

@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import type { PlanSong, ReviewReason, SpotifyTrack } from '../../shared/types';
 import { api, ApiError, friendlyError, type ReviewItem } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { CandidateCard } from '../components/CandidateCard';
 import { httpUrl, plural } from '../format';
 
@@ -240,16 +241,20 @@ export function Review() {
 
   return (
     <>
-      <h1>{focus ? 'Change match' : 'Needs review'}</h1>
+      <PageHeader
+        kicker="Songs"
+        title={focus ? 'Change match' : 'Needs review'}
+        lede={
+          focus
+            ? undefined
+            : 'Check these songs and pick the right Spotify track. A choice is saved for the arrangement and the playlists that use it update straight away.'
+        }
+      />
       {focus ? (
         <p>
           <Link to="/review">See all songs that need review</Link>
         </p>
-      ) : (
-        <p className="muted">
-          Check these songs and pick the right Spotify track. A choice is saved for the arrangement and the playlists that use it update straight away.
-        </p>
-      )}
+      ) : null}
       <p role="status" className={message ? 'ok' : 'visually-hidden'}>
         {message}
       </p>

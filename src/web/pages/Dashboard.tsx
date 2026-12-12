@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, friendlyError, type Mapping, type MappingResult } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { formatDateTime, httpUrl, plural } from '../format';
 import { sourceText, stateText, TYPE_LABELS, waitingPlanName } from '../mappingText';
 
@@ -63,9 +64,14 @@ function MappingCard({ m }: { m: Mapping }) {
   return (
     <article className="card" aria-labelledby={`card-${m.id}`}>
       <header className="card-head">
-        <h2 id={`card-${m.id}`} className="card-title">
-          {m.name}
-        </h2>
+        <div>
+          <p className="kicker">
+            {TYPE_LABELS[m.type]} · {m.serviceTypeName ?? 'Unknown service type'}
+          </p>
+          <h2 id={`card-${m.id}`} className="card-title">
+            {m.name}
+          </h2>
+        </div>
         <span className={`tag tag-${state.tone}`}>{state.label}</span>
       </header>
       <dl className="facts">
@@ -193,12 +199,15 @@ export function Dashboard() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Dashboard</h1>
-        <button type="button" className="primary" onClick={() => all.mutate()} disabled={all.isPending || !mappings.data?.length}>
-          {all.isPending ? 'Refreshing all…' : 'Refresh all'}
-        </button>
-      </div>
+      <PageHeader
+        kicker="Overview"
+        title="Dashboard"
+        action={
+          <button type="button" className="primary" onClick={() => all.mutate()} disabled={all.isPending || !mappings.data?.length}>
+            {all.isPending ? 'Refreshing all…' : 'Refresh all'}
+          </button>
+        }
+      />
       {summary && (
         <p className="ok" role="status">
           {summary}
@@ -222,7 +231,7 @@ export function Dashboard() {
         </p>
       )}
       {mappings.isSuccess && mappings.data.length > 0 && (
-        <div className="cards">
+        <div className="cards cards-wide">
           {mappings.data.map((m) => (
             <MappingCard key={m.id} m={m} />
           ))}
