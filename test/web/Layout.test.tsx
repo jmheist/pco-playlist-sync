@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,5 +130,18 @@ describe('Top bar', () => {
     signedIn();
     app('/logs');
     expect(await screen.findByRole('link', { name: 'Logs' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+describe('Top bar focus ring', () => {
+  const css = readFileSync('src/web/styles.css', 'utf8');
+  it('is drawn inside the nav links, because the scrolling list would clip an outside ring', () => {
+    const rule = /\.nav a:focus-visible\s*\{([^}]*)\}/.exec(css);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/inset/);
+    expect(rule![1]).toContain('var(--rule)');
+  });
+  it('leaves room beside the link text for the ring', () => {
+    expect(/\.nav a\s*\{[^}]*padding:\s*[\d.]+rem 0\.5rem/.test(css)).toBe(true);
   });
 });

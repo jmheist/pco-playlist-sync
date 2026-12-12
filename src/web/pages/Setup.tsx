@@ -97,47 +97,49 @@ export function Setup() {
   }
 
   return (
-    <div className="setup">
-      <header className="setup-head">
-        <Brand on="page" as="kicker" />
-        <h1 className="setup-title">Set up</h1>
-        <p className="lede">Connect Planning Center and Spotify, then choose which services become playlists.</p>
-      </header>
-      <div className="setup-body">
-        <nav aria-label="Setup steps">
-          <ol className="steps">
-            {STEPS.map((s, i) => {
-              const isDone = done.has(s.id);
-              const isCurrent = s.id === current;
-              const canRevisit = isDone && !isCurrent && s.id !== 'owner' && me.isSuccess;
-              return (
-                <li key={s.id} className={`step${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}>
-                  <span className="step-num" aria-hidden="true">
-                    {i + 1}
-                  </span>
-                  {canRevisit ? (
-                    <button type="button" className="link step-name" onClick={() => setOverride(s.id)}>
-                      {s.title}
-                    </button>
-                  ) : (
-                    <span className="step-name" aria-current={isCurrent ? 'step' : undefined}>
-                      {s.title}
+    <div className="setup-page">
+      <div className="setup">
+        <header className="setup-head">
+          <Brand on="page" as="kicker" />
+          <h1 className="setup-title">Set up</h1>
+          <p className="lede">Connect Planning Center and Spotify, then choose which services become playlists.</p>
+        </header>
+        <div className="setup-body">
+          <nav aria-label="Setup steps">
+            <ol className="steps">
+              {STEPS.map((s, i) => {
+                const isDone = done.has(s.id);
+                const isCurrent = s.id === current;
+                const canRevisit = isDone && !isCurrent && s.id !== 'owner' && me.isSuccess;
+                return (
+                  <li key={s.id} className={`step${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}>
+                    <span className="step-num" aria-hidden="true">
+                      {i + 1}
                     </span>
-                  )}
-                  <span className="step-state">{isDone ? 'Done' : isCurrent ? 'Now' : ''}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-        <section className="setup-panel">
-          {spotifyError !== null && (
-            <p className="error" role="alert">
-              {spotifyErrorMessage(spotifyError)}
-            </p>
-          )}
-          {body}
-        </section>
+                    {canRevisit ? (
+                      <button type="button" className="link step-name" onClick={() => setOverride(s.id)}>
+                        {s.title}
+                      </button>
+                    ) : (
+                      <span className="step-name" aria-current={isCurrent ? 'step' : undefined}>
+                        {s.title}
+                      </span>
+                    )}
+                    <span className="step-state">{isDone ? 'Done' : isCurrent ? 'Now' : ''}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+          <section className="setup-panel">
+            {spotifyError !== null && (
+              <p className="error" role="alert">
+                {spotifyErrorMessage(spotifyError)}
+              </p>
+            )}
+            {body}
+          </section>
+        </div>
       </div>
       <Footer />
     </div>
@@ -247,9 +249,9 @@ function PcoStep({ conns, onDone }: { conns: Connections | undefined; onDone: ()
         ) : (
           'Planning Center’s developer page'
         )}
-        , create a token under <strong>Personal Access Tokens</strong>, and paste its client ID and secret here. The
-        token’s version settings don’t matter: the app always asks for the version it was built for. It only ever reads
-        from Planning Center. Replacing the token later keeps all your playlists and their links.
+        , create a token under <strong>Personal Access Tokens</strong>, and paste its client ID and secret here. The token’s version
+        settings don’t matter: the app always asks for the version it was built for. It only ever reads from Planning Center. Replacing the
+        token later keeps all your playlists and their links.
       </p>
       <div className="field">
         <label htmlFor="pco-app">Client ID</label>
@@ -291,8 +293,8 @@ function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefined; onD
           , signed in with the account that will own the playlists, and choose <strong>Create app</strong>.
         </li>
         <li>
-          <strong>App name</strong> and <strong>App description</strong>: anything you like, for example “Church
-          Playlists” and “Builds playlists from Planning Center”. Leave <strong>Website</strong> blank.
+          <strong>App name</strong> and <strong>App description</strong>: anything you like, for example “Church Playlists” and “Builds
+          playlists from Planning Center”. Leave <strong>Website</strong> blank.
         </li>
         <li>
           {redirectUri ? (
@@ -306,8 +308,8 @@ function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefined; onD
           )}
         </li>
         <li>
-          If the form asks which APIs or SDKs you’ll use, choose <strong>Web API</strong>. Tick the box agreeing to
-          Spotify’s terms and choose <strong>Save</strong>.
+          If the form asks which APIs or SDKs you’ll use, choose <strong>Web API</strong>. Tick the box agreeing to Spotify’s terms and
+          choose <strong>Save</strong>.
         </li>
         <li>
           On the app’s page, open <strong>Settings</strong>. Copy the <strong>Client ID</strong>, then choose{' '}
@@ -389,9 +391,9 @@ function SpotifySignInStep({ conns, clearError, onDone }: { conns: Connections |
               <button type="button" className="secondary" onClick={() => browser.openInNewTab(flow.authorizeUrl)}>
                 Open Spotify sign-in
               </button>
-              . Spotify shows <strong>Allow Spotify to connect to</strong> with your app’s name and the account it will use.
-              If that isn’t the account that should own the playlists, choose <strong>Not you?</strong> and switch. Then
-              choose <strong>Agree</strong>. Spotify sends that tab to an address that won’t load. That’s expected.
+              . Spotify shows <strong>Allow Spotify to connect to</strong> with your app’s name and the account it will use. If that isn’t
+              the account that should own the playlists, choose <strong>Not you?</strong> and switch. Then choose <strong>Agree</strong>.
+              Spotify sends that tab to an address that won’t load. That’s expected.
             </li>
             <li>
               Copy the whole address from that tab’s address bar and paste it here.
@@ -442,7 +444,13 @@ function SetupPlaylistItem({ m }: { m: Mapping }) {
           </span>
         </span>
         <span className="setup-mapping-actions">
-          <button type="button" className="secondary" aria-expanded={editing} aria-label={`Edit ${m.name}`} onClick={() => setEditing(!editing)}>
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={editing}
+            aria-label={`Edit ${m.name}`}
+            onClick={() => setEditing(!editing)}
+          >
             Edit
           </button>
           <ConfirmAction
