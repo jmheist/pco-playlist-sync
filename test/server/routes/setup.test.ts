@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import { secrets as secretsTable } from '../../../src/server/db/schema.js';
+import { PCO_TOKEN_PAGE_URL } from '../../../src/server/pco/http.js';
 import { PCO_MOCK_BASE } from '../../mocks/pco.js';
 import { SPOTIFY_API_BASE } from '../../mocks/spotify.js';
 import {
@@ -66,7 +67,12 @@ describe('setup flow', () => {
 
     const conns = await app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
     expect(conns.json()).toEqual({
-      pco: { connected: true, orgName: 'Riverside Example Church', needsReconnect: false },
+      pco: {
+        connected: true,
+        orgName: 'Riverside Example Church',
+        needsReconnect: false,
+        tokenPageUrl: PCO_TOKEN_PAGE_URL,
+      },
       spotify: {
         appConfigured: true,
         connected: true,

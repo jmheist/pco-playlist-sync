@@ -14,7 +14,7 @@ const status = (s: Partial<Record<'needsOwner' | 'pcoConnected' | 'spotifyConnec
   ...s,
 });
 const connections = (appConfigured: boolean, connected = false, redirectUri = 'http://127.0.0.1:8888/callback') => ({
-  pco: { connected: true, orgName: 'Grace Church', needsReconnect: false },
+  pco: { connected: true, orgName: 'Grace Church', needsReconnect: false, tokenPageUrl: 'https://pco.example/oauth/applications' },
   spotify: {
     appConfigured,
     connected,
@@ -192,11 +192,11 @@ describe('Setup wizard', () => {
     expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ appId: 'app', secret: 'sec' });
   });
 
-  it('links straight to Planning Center’s token page, in a new tab', async () => {
+  it('links to the token page the server reports, in a new tab', async () => {
     mockApi({ 'GET /api/setup/status': status({}), 'GET /api/auth/me': me, 'GET /api/connections': connections(false) });
     renderWithProviders(<Setup />, { route: '/setup' });
     const link = await screen.findByRole('link', { name: 'Planning Center’s developer page' });
-    expect(link).toHaveAttribute('href', 'https://api.planningcenteronline.com/oauth/applications');
+    expect(link).toHaveAttribute('href', 'https://pco.example/oauth/applications');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });

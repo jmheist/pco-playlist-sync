@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit, type Actor } from '../audit/audit.js';
 import { getSession, readSessionToken } from '../auth/sessions.js';
 import { mappings } from '../db/schema.js';
-import { PcoAuthError, PcoHttpError } from '../pco/http.js';
+import { PCO_TOKEN_PAGE_URL, PcoAuthError, PcoHttpError } from '../pco/http.js';
 import { redirectUriFor, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
 import { PREMIUM_REQUIRED } from '../spotify/client.js';
 import type { RouteCtx } from './context.js';
@@ -44,7 +44,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
   const spotifyConnected = () => secrets.get('spotify.refreshToken') !== null;
 
   app.get('/api/connections', { preHandler: requireUser }, async (req) => {
-    const pco = { connected: s.pcoConnected(), orgName: null as string | null, needsReconnect: false };
+    const pco = { connected: s.pcoConnected(), orgName: null as string | null, needsReconnect: false, tokenPageUrl: PCO_TOKEN_PAGE_URL };
     // Stored but undecryptable (secret.key changed or lost): ask for the credentials again.
     if (!pco.connected && (secrets.has('pco.appId') || secrets.has('pco.secret'))) pco.needsReconnect = true;
     if (pco.connected) {
