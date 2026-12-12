@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from '../../src/web/browser';
 import { Setup } from '../../src/web/pages/Setup';
+import { mapping } from './fixtures';
 import { mockApi, renderWithProviders, reply } from './helpers';
 
 const me = { id: 'u1', email: 'lead@example.org', role: 'owner' };
@@ -103,6 +104,27 @@ describe('Setup wizard', () => {
     expect(await screen.findByRole('heading', { name: 'Playlists' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Build your first playlist' })).toBeInTheDocument();
     expect(screen.getByText(/Start by building one playlist/)).toBeInTheDocument();
+  });
+
+  it('playlists added during setup can be edited and deleted there', async () => {
+    const calls = mockApi({
+      'GET /api/setup/status': status({ pcoConnected: true, spotifyConnected: true }),
+      'GET /api/auth/me': me,
+      'GET /api/connections': connections(true, true),
+      'GET /api/mappings': [mapping()],
+      'GET /api/pco/service-types': [{ id: 'st1', name: 'Sunday Morning' }],
+      'GET /api/pco/service-types/st1/plans': [],
+      'GET /api/spotify/playlists': [],
+      'DELETE /api/mappings/m1': reply(204, null),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    expect(await screen.findByRole('heading', { name: 'Add another playlist' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Sunday Morning – Setlist');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Sunday Morning – Setlist' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/mappings/m1'));
   });
 
   it('paste mode: shows the redirect URI, opens Spotify, then submits the pasted address', async () => {

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { api, friendlyError, type Connections, type SetupStatus, type SpotifyStart } from '../api';
+import { api, friendlyError, type Connections, type Mapping, type SetupStatus, type SpotifyStart } from '../api';
 import { browser } from '../browser';
 import { CopyText } from '../components/CopyText';
+import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm } from '../components/MappingForm';
+import { EditMapping, useMappingMutation } from './Playlists';
 import { PasswordFields, passwordProblem } from '../components/PasswordFields';
 
 type StepId = 'owner' | 'pco' | 'spotify-app' | 'spotify-signin' | 'playlists' | 'done';
@@ -422,6 +424,45 @@ function SpotifySignInStep({ conns, clearError, onDone }: { conns: Connections |
 
 const TYPE_LABEL = { setlist: 'Setlist', songbook: 'Songbook', plan: 'One plan' } as const;
 
+/** One playlist added during setup, with the same Edit and Delete as on the Playlists page. */
+function SetupPlaylistItem({ m }: { m: Mapping }) {
+  const [editing, setEditing] = useState(false);
+  const del = useMappingMutation(() => api.deleteMapping(m.id));
+  return (
+    <li>
+      <div className="setup-mapping">
+        <span>
+          <span className="mapping-name">{m.name}</span>{' '}
+          <span className="muted">
+            {TYPE_LABEL[m.type]}
+            {m.serviceTypeName ? ` of ${m.serviceTypeName}` : ''}
+          </span>
+        </span>
+        <span className="setup-mapping-actions">
+          <button type="button" className="secondary" aria-expanded={editing} aria-label={`Edit ${m.name}`} onClick={() => setEditing(!editing)}>
+            Edit
+          </button>
+          <ConfirmAction
+            label="Delete"
+            ariaLabel={`Delete ${m.name}`}
+            question="Stop syncing and delete this mapping? The playlist stays on Spotify."
+            confirmLabel="Yes, delete"
+            onConfirm={() => del.mutate(undefined)}
+            busy={del.isPending}
+            danger
+          />
+        </span>
+      </div>
+      {del.isError && (
+        <p className="error" role="alert">
+          {friendlyError(del.error)}
+        </p>
+      )}
+      {editing && <EditMapping key={m.updatedAt} m={m} onDone={() => setEditing(false)} />}
+    </li>
+  );
+}
+
 function PlaylistsStep({ onDone }: { onDone: () => void }) {
   const mappings = useQuery({ queryKey: ['mappings'], queryFn: api.mappings });
   const [saved, setSaved] = useState<string | null>(null);
@@ -438,13 +479,7 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
       {count > 0 && (
         <ul className="mapping-list">
           {mappings.data!.map((m) => (
-            <li key={m.id}>
-              <span className="mapping-name">{m.name}</span>
-              <span className="muted">
-                {TYPE_LABEL[m.type]}
-                {m.serviceTypeName ? ` of ${m.serviceTypeName}` : ''}
-              </span>
-            </li>
+            <SetupPlaylistItem key={m.id} m={m} />
           ))}
         </ul>
       )}

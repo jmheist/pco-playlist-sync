@@ -43,6 +43,9 @@ const createSchema = z
 const patchSchema = z
   .object({
     name: name.optional(),
+    // What the playlist follows. The kind can't change: each kind keeps different settings and history.
+    serviceTypeId: pcoId.optional(),
+    planId: pcoId.optional(),
     enabled: z.boolean().optional(),
     public: z.boolean().optional(),
     weeksBack: weeks.optional(),
@@ -363,8 +366,37 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   app.patch('/api/mappings/:id', { preHandler: requireUser }, async (req) => {
     const { id } = idParams.parse(req.params);
     const b = patchSchema.parse(req.body);
-    const m = getRow(id);
+    const m0 = getRow(id);
     const changes: Partial<typeof mappings.$inferInsert> = {};
+
+    // Following another service type or plan: checked against Planning Center, then the playlist starts afresh
+    // (no pin, no same-day choices, no current plan) and re-syncs. The Spotify playlist and its name stay.
+    const stChanged = b.serviceTypeId !== undefined && b.serviceTypeId !== m0.serviceTypeId;
+    const planChanged = b.planId !== undefined && b.planId !== m0.planId;
+    if (b.planId !== undefined && m0.type !== 'plan') throw new ApiError(400, 'plan_only_for_plan', 'Only a plan playlist follows one plan');
+    if (stChanged && m0.type === 'plan' && !planChanged) {
+      throw new ApiError(400, 'plan_required', 'Choose a plan from the new service type');
+    }
+    const followChanged = stChanged || planChanged;
+    if (followChanged) {
+      const st = b.serviceTypeId ?? m0.serviceTypeId!;
+      if (stChanged && !(await s.pco().listServiceTypes()).some((t) => t.id === st)) {
+        throw new ApiError(400, 'unknown_service_type', 'That service type was not found in Planning Center');
+      }
+      if (planChanged) await pcoLookup(() => s.pco().getPlan(st, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
+      Object.assign(changes, {
+        serviceTypeId: st,
+        ...(planChanged ? { planId: b.planId! } : {}),
+        pinnedPlanId: null,
+        currentPlanId: null,
+        state: 'ok',
+        attentionReason: null,
+        attentionPlanJson: null,
+        candidatePlansJson: null,
+      });
+    }
+    // Name rendering below sees what the playlist will follow.
+    const m: MappingRow = { ...m0, ...(followChanged ? { serviceTypeId: changes.serviceTypeId!, planId: changes.planId ?? m0.planId, currentPlanId: null } : {}) };
 
     // A name with placeholders becomes the template; the playlist gets it filled from the plan it follows now.
     let wantedName: string | undefined;
@@ -422,10 +454,12 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       action: 'mapping.updated',
       targetType: 'mapping',
       targetId: id,
-      before: Object.fromEntries(keys.map((k) => [k, m[k as keyof MappingRow]])),
+      before: Object.fromEntries(keys.map((k) => [k, m0[k as keyof MappingRow]])),
       after: changes,
     });
+    if (followChanged) db.delete(mappingPlanChoice).where(eq(mappingPlanChoice.mappingId, id)).run();
     const resync =
+      followChanged ||
       changes.spotifyPlaylistId !== undefined ||
       changes.windowWeeksBack !== undefined ||
       changes.windowWeeksAhead !== undefined ||

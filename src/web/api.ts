@@ -98,6 +98,10 @@ export interface CreateMapping {
 }
 export interface UpdateMapping {
   name?: string;
+  /** Follow another service type (a plan playlist also needs planId from it). */
+  serviceTypeId?: string;
+  /** Plan playlists: follow another plan. */
+  planId?: string;
   enabled?: boolean;
   public?: boolean;
   weeksBack?: number;

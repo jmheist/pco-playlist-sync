@@ -102,6 +102,68 @@ describe('Playlists', () => {
     await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ name: 'Band set' }));
   });
 
+  it('edits what a playlist follows: another service type, with a note on what happens', async () => {
+    const calls = base({
+      'GET /api/pco/service-types': [
+        { id: 'st1', name: 'Sunday Morning' },
+        { id: 'st2', name: 'Youth' },
+      ],
+      'GET /api/pco/service-types/st2/plans': [],
+      'PATCH /api/mappings/m1': result(mapping({ serviceTypeId: 'st2', serviceTypeName: 'Youth' })),
+    });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const st = within(c).getByLabelText('Service type in Planning Center');
+    await within(c).findByRole('option', { name: 'Youth' });
+    await userEvent.selectOptions(st, 'st2');
+    expect(within(c).getByText(/will follow the new service type/)).toHaveTextContent(
+      'The playlist will follow the new service type from the next sync, which runs when you save. Its pin and same-day plan choices are cleared. The Spotify playlist stays the same.',
+    );
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ serviceTypeId: 'st2' }));
+  });
+
+  it('a plan playlist can be pointed at another plan', async () => {
+    const m = mapping({ type: 'plan', name: 'Christmas', planId: 'p8', planTitle: 'Christmas morning' });
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const planSelect = within(c).getByLabelText('Plan');
+    await within(c).findByRole('option', { name: /New Year/ });
+    expect(planSelect).toHaveValue('p8');
+    await userEvent.selectOptions(planSelect, 'p10');
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ planId: 'p10' }));
+  });
+
+  it('Duplicate opens the add form with the same settings and a new playlist, and saves a copy', async () => {
+    const m = mapping({ type: 'songbook', name: 'Sunday Morning – Songbook', weeksBack: 10, weeksAhead: 6, public: true });
+    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2', name: 'Sunday Morning – Songbook (copy)' }))) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Sunday Morning – Songbook');
+    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
+    const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
+    expect(within(panel).getByText(/isn’t touched/)).toBeInTheDocument();
+    expect(within(panel).getByRole('radio', { name: /Songbook/ })).toBeChecked();
+    await waitFor(() => expect(within(panel).getByLabelText('Service type in Planning Center')).toHaveValue('st1'));
+    expect(within(panel).getByLabelText('Weeks back')).toHaveValue(10);
+    expect(within(panel).getByLabelText('Playlist name')).toHaveValue('Sunday Morning – Songbook (copy)');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() =>
+      expect(calls.find((x) => x.method === 'POST')?.body).toEqual({
+        type: 'songbook',
+        serviceTypeId: 'st1',
+        playlist: { create: { name: 'Sunday Morning – Songbook (copy)', public: true } },
+        weeksBack: 10,
+        weeksAhead: 6,
+        confirmReplace: false,
+      }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Sunday Morning – Songbook (copy) was added.');
+  });
+
   it('shows a 400 from saving an edit', async () => {
     base({ 'PATCH /api/mappings/m1': reply(409, { code: 'playlist_missing', error: 'x' }) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
