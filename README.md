@@ -14,11 +14,13 @@ There are three kinds of playlist:
 |---|---|
 | **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. You can pin it to one future plan. |
 | **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
-| **Plan** | One specific plan, for example Easter or a Night of Worship. It stops syncing after the plan's last service time and stays on Spotify as a keepsake. |
+| **Plans** | One or more specific plans (up to 20) of a service type, for example Easter or a series of Nights of Worship. The songs are in date order. It stops syncing after the last plan's last service time and stays on Spotify as a keepsake. |
 
 An empty plan never empties a playlist. If next week's plan has no songs yet, the playlist keeps this week's songs until songs are added.
 
-A setlist or plan playlist's name can include `{plan-title}` and `{plan-date}`. For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
+A setlist or Plans playlist's name can include `{plan-title}` and `{plan-date}` (for a Plans playlist they come from its first plan). For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
+
+Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
 
 ## Our promises
 
