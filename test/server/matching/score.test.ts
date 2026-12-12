@@ -213,3 +213,46 @@ describe('searchQueries', () => {
     );
   });
 });
+
+describe('arrangement name and video artist as artist hints', () => {
+  const agbtc = song({ title: 'All Glory Be To Christ', author: 'Dustin Kensrue', arrangementName: 'Kings Kaleidoscope' });
+  const kk = track({ id: 'kk', name: 'All Glory Be to Christ', artists: ['Kings Kaleidoscope'], album: 'Joy Has Dawned' });
+  const video = 'All Glory Be To Christ - Kings Kaleidoscope';
+
+  it('the arrangement name counts as an artist name', () => {
+    expect(scoreCandidate(agbtc, kk, [])).toBeCloseTo(1);
+    expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, [])).toBeCloseTo(0.7);
+  });
+
+  it.each(['Default Arrangement', 'default', 'Original', 'Standard', 'Acoustic', 'Chart', 'Lead Sheet', 'Arrangement', 'Bb', 'C', 'F#m'])(
+    'arrangement "%s" adds no artist', (name) => {
+      expect(scoreCandidate({ ...agbtc, arrangementName: name }, kk, [])).toBeCloseTo(0.7);
+    });
+
+  it('the artist part of a video title counts as an artist name', () => {
+    expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, [video])).toBeCloseTo(1);
+    expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, ['Kings Kaleidoscope | All Glory Be To Christ'])).toBeCloseTo(1);
+    expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, ['All Glory Be To Christ (Kings Kaleidoscope)'])).toBeCloseTo(1);
+  });
+
+  it('a video titled "<title> - <artist>" gives the hint boost', () => {
+    const other = track({ id: 'o', name: 'All Glory Be to Christ', artists: ['Someone Else'] });
+    const base = { ...agbtc, arrangementName: null, author: null };
+    expect(scoreCandidate(base, other, [video])).toBeCloseTo(0.8);
+    expect(scoreCandidate(base, other, [])).toBeCloseTo(0.7);
+  });
+
+  it('a video about another song supplies no artist', () => {
+    expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, ['Other Song - Kings Kaleidoscope'])).toBeCloseTo(0.7);
+  });
+
+  it('searches gain "<title> <arrangement>" unless the arrangement is noise', () => {
+    expect(searchQueries(agbtc, [])).toContain('All Glory Be To Christ Kings Kaleidoscope');
+    expect(searchQueries({ ...agbtc, arrangementName: 'Default Arrangement' }, [])).not.toContain('All Glory Be To Christ Default Arrangement');
+  });
+
+  it('still never ranks an explicit track', () => {
+    const r = rankCandidates(agbtc, [{ ...kk, explicit: true }], [video], opts);
+    expect(r.ranked).toEqual([]);
+  });
+});

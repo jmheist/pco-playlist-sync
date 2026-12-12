@@ -120,6 +120,53 @@ describe('resolveSong', () => {
     expect(getTracks).not.toHaveBeenCalled(); // search filled the per-run cache
   });
 
+  describe('All Glory Be To Christ (arrangement name = artist)', () => {
+    const agbtc = song({
+      songId: '11144597', arrangementId: 'a9', title: 'All Glory Be To Christ', author: 'Dustin Kensrue',
+      arrangementName: 'Kings Kaleidoscope', bpm: 94,
+    });
+    const kk = track('kk', { name: 'All Glory Be to Christ', artists: ['Kings Kaleidoscope'], album: 'Joy Has Dawned', durationMs: 246000 });
+
+    it('is matched without review', async () => {
+      searchResults = [kk];
+      const r = await resolveSong(ctx, agbtc);
+      expect(r).toMatchObject({ source: 'auto', needsReview: null });
+      expect(r.track?.id).toBe('kk');
+      expect(rows()[0]!.confidence).toBeGreaterThanOrEqual(0.95);
+    });
+
+    it('refuses an explicit Kings Kaleidoscope version', async () => {
+      searchResults = [{ ...kk, explicit: true }];
+      const r = await resolveSong(ctx, agbtc);
+      expect(r.track).toBeNull();
+      expect(r.needsReview).toBe('no_match');
+    });
+
+    it('an auto row already in review leaves review at the next sync', async () => {
+      const { songMatches: sm } = await import('../../../src/server/db/schema.js');
+      ctx.db.insert(sm).values({
+        id: 'r1', pcoSongId: '11144597', pcoArrangementId: 'a9', source: 'auto', spotifyTrackId: 'kk',
+        confidence: 0.7, needsReview: true, reviewReason: 'low_confidence', candidatesJson: JSON.stringify([kk]),
+        songSnapshotJson: JSON.stringify(agbtc), updatedBy: 'system', updatedAt: new Date(),
+      }).run();
+      addCat(kk);
+      searchResults = [kk];
+      const r = await resolveSong(ctx, agbtc);
+      expect(r).toMatchObject({ source: 'auto', needsReview: null });
+      expect(rows()[0]).toMatchObject({ needsReview: false, reviewReason: null });
+      expect(listNeedsReview(ctx.db)).toEqual([]);
+    });
+
+    it('never replaces a manual choice', async () => {
+      addCat(track('man', { name: 'Something', artists: ['X'] }), kk);
+      await chooseMatch(ctx, { kind: 'system' }, '11144597', 'a9', 'man');
+      searchResults = [kk];
+      const r = await resolveSong(ctx, agbtc);
+      expect(r).toMatchObject({ source: 'manual', needsReview: null });
+      expect(r.track?.id).toBe('man');
+    });
+  });
+
   it('a stored auto match that has become explicit is not returned', async () => {
     searchResults = [track('good')];
     await resolveSong(ctx, song());

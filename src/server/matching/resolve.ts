@@ -181,11 +181,12 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
   }
 
   // 3. Previous automatic choice.
+  // A row still in review is re-scored (the scoring may have improved) instead of reused.
   const auto = [rows.arr, rows.song].find((r) => r?.source === 'auto' && r.spotifyTrackId);
-  if (auto) {
+  if (auto && !auto.needsReview) {
     const t = await getTrack(ctx, auto.spotifyTrackId!);
     if (isClean(t)) {
-      return { track: t, source: 'auto', needsReview: (auto.needsReview ? auto.reviewReason : null) ?? pending };
+      return { track: t, source: 'auto', needsReview: pending };
     }
     if (t) pending = 'explicit';
   }
