@@ -120,6 +120,113 @@ describe('resolveSong', () => {
     expect(getTracks).not.toHaveBeenCalled(); // search filled the per-run cache
   });
 
+  describe('a choice made for another arrangement of the song', () => {
+    const arrB = (over: Partial<PlanSong> = {}) => song({ arrangementId: 'b1', arrangementName: 'Acoustic', ...over });
+    const chooseOn = async (arr: string, id: string, name: string | null) => {
+      await choose(arr, id);
+      const row = rows().find((r) => r.pcoArrangementId === arr)!;
+      ctx.db.update(songMatches).set({ songSnapshotJson: JSON.stringify(song({ arrangementId: arr, arrangementName: name })) }).where(eq(songMatches.id, row.id)).run();
+    };
+
+    it('suggests it first, flags other_arrangement and uses it meanwhile', async () => {
+      addCat(track('mineA', { name: 'Goodness of God (Live)' }));
+      searchResults = [track('found')];
+      await chooseOn('a1', 'mineA', 'Kings Kaleidoscope');
+      const r = await resolveSong(ctx, arrB());
+      expect(r).toMatchObject({ source: 'auto', needsReview: 'other_arrangement' });
+      expect(r.track?.id).toBe('mineA');
+      const item = listNeedsReview(ctx.db).find((i) => i.arrangementId === 'b1')!;
+      expect(item.reason).toBe('other_arrangement');
+      expect(item.candidates[0]!.id).toBe('mineA');
+      expect(item.candidates.map((t) => t.id)).toContain('found');
+      expect(item.current?.id).toBe('mineA');
+      expect(item.otherArrangementName).toBe('Kings Kaleidoscope');
+      // A is untouched
+      expect(rows().find((x) => x.pcoArrangementId === 'a1')).toMatchObject({ source: 'manual', spotifyTrackId: 'mineA' });
+    });
+
+    it('still suggests when the arrangement already has a confident auto row', async () => {
+      addCat(track('mineA'));
+      searchResults = [track('found')];
+      await resolveSong(ctx, arrB());
+      expect(rows().find((x) => x.pcoArrangementId === 'b1')).toMatchObject({ source: 'auto', needsReview: false });
+      await chooseOn('a1', 'mineA', null);
+      const r = await resolveSong(ctx, arrB());
+      expect(r).toMatchObject({ needsReview: 'other_arrangement' });
+      expect(r.track?.id).toBe('mineA');
+      expect(listNeedsReview(ctx.db).find((i) => i.arrangementId === 'b1')?.otherArrangementName).toBeNull();
+    });
+
+    it('takes the most recently updated of several choices', async () => {
+      addCat(track('old'), track('new'));
+      searchResults = [track('found')];
+      await chooseOn('a1', 'old', 'One');
+      await chooseOn('a2', 'new', 'Two');
+      ctx.db.update(songMatches).set({ updatedAt: new Date(1000) }).where(eq(songMatches.pcoArrangementId, 'a1')).run();
+      const r = await resolveSong(ctx, arrB());
+      expect(r.track?.id).toBe('new');
+      expect(listNeedsReview(ctx.db).find((i) => i.arrangementId === 'b1')?.otherArrangementName).toBe('Two');
+    });
+
+    it('ignores an explicit suggested track', async () => {
+      addCat(track('mineA'));
+      await chooseOn('a1', 'mineA', 'X');
+      addCat(track('mineA', { explicit: true }));
+      ctx.trackCache.clear();
+      searchResults = [track('found')];
+      const r = await resolveSong(ctx, arrB());
+      expect(r.track?.id).toBe('found');
+      expect(r.needsReview).not.toBe('other_arrangement');
+    });
+
+    it('ignores a suggested track that is no longer on Spotify', async () => {
+      addCat(track('mineA'));
+      await chooseOn('a1', 'mineA', 'X');
+      catalog.delete('mineA');
+      ctx.trackCache.clear();
+      searchResults = [track('found')];
+      const r = await resolveSong(ctx, arrB());
+      expect(r.track?.id).toBe('found');
+      expect(r.needsReview).not.toBe('other_arrangement');
+    });
+
+    it('a PCO link on this arrangement wins with no suggestion', async () => {
+      addCat(track('mineA'), track('lnk'));
+      await chooseOn('a1', 'mineA', 'X');
+      const r = await resolveSong(ctx, arrB({ links: [spLink('lnk', 'arrangement')] }));
+      expect(r).toMatchObject({ source: 'pco_link', needsReview: null });
+      expect(r.track?.id).toBe('lnk');
+    });
+
+    it('a manual choice on this arrangement wins', async () => {
+      addCat(track('mineA'), track('mineB'));
+      await chooseOn('a1', 'mineA', 'X');
+      await choose('b1', 'mineB');
+      const r = await resolveSong(ctx, arrB());
+      expect(r).toMatchObject({ source: 'manual', needsReview: null });
+      expect(r.track?.id).toBe('mineB');
+    });
+
+    it('a song-level manual choice still wins', async () => {
+      addCat(track('mineA'), track('songLevel'));
+      await chooseOn('a1', 'mineA', 'X');
+      await choose(null, 'songLevel');
+      const r = await resolveSong(ctx, arrB());
+      expect(r).toMatchObject({ source: 'manual', needsReview: null });
+      expect(r.track?.id).toBe('songLevel');
+    });
+
+    it('confirming saves a manual choice for this arrangement and clears the review', async () => {
+      addCat(track('mineA'));
+      searchResults = [track('found')];
+      await chooseOn('a1', 'mineA', 'X');
+      await resolveSong(ctx, arrB());
+      await choose('b1', 'mineA');
+      expect(listNeedsReview(ctx.db).filter((i) => i.arrangementId === 'b1')).toEqual([]);
+      expect((await resolveSong(ctx, arrB())).source).toBe('manual');
+    });
+  });
+
   describe('All Glory Be To Christ (arrangement name = artist)', () => {
     const agbtc = song({
       songId: '11144597', arrangementId: 'a9', title: 'All Glory Be To Christ', author: 'Dustin Kensrue',

@@ -234,6 +234,41 @@ describe('Review', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).toBeInTheDocument();
   });
 
+  describe('a choice made for another arrangement', () => {
+    const suggested = () =>
+      reviewItem({
+        reason: 'other_arrangement',
+        current: track('c1'),
+        candidates: [track('c1'), track('c2')],
+        otherArrangementName: 'Kings Kaleidoscope',
+      });
+
+    it('shows the reason and labels the suggested track with the other arrangement', async () => {
+      serverFor([suggested()]);
+      renderWithProviders(<Review />, { route: '/review' });
+      expect(
+        await screen.findByText('You chose this track for another arrangement of this song. Use it for this one too?'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Your choice for Kings Kaleidoscope')).toBeInTheDocument();
+      expect(screen.queryByText('Used now')).not.toBeInTheDocument();
+    });
+
+    it('falls back to a generic label when the name is unknown', async () => {
+      serverFor([{ ...suggested(), otherArrangementName: null }]);
+      renderWithProviders(<Review />, { route: '/review' });
+      expect(await screen.findByText('Your choice for another arrangement')).toBeInTheDocument();
+    });
+
+    it('Use this saves the choice for this arrangement', async () => {
+      const calls = serverFor([suggested()]);
+      renderWithProviders(<Review />, { route: '/review' });
+      const row = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+      await userEvent.click(within(row).getAllByRole('button', { name: 'Use this' })[0]!);
+      await screen.findByText('Matched to Track c1 – Band');
+      expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ songId: 's1', arrangementId: 'a1', trackId: 'c1' });
+    });
+  });
+
   it('says when nothing needs review', async () => {
     mockApi({ 'GET /api/review': [] });
     renderWithProviders(<Review />, { route: '/review' });

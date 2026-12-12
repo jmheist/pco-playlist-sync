@@ -191,6 +191,7 @@ export interface ReviewItem {
   candidates: SpotifyTrack[];
   reason: ReviewReason;
   usedBy: { mappingId: string; name: string }[];
+  otherArrangementName?: string | null;
 }
 export interface AuditEntry {
   id: string;

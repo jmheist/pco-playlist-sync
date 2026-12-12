@@ -181,7 +181,7 @@ export const songMatches = sqliteTable(
     confidence: real('confidence'),
     needsReview: integer('needs_review', { mode: 'boolean' }).notNull().default(false),
     reviewReason: text('review_reason', {
-      enum: ['low_confidence', 'close_call', 'no_match', 'explicit', 'pco_link_changed'],
+      enum: ['low_confidence', 'close_call', 'no_match', 'explicit', 'pco_link_changed', 'other_arrangement'],
     }),
     candidatesJson: text('candidates_json'), // top-5 snapshot (SpotifyTrack JSON)
     songSnapshotJson: text('song_snapshot_json'), // PlanSong at resolve time, for the review screen

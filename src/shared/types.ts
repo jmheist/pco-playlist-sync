@@ -18,7 +18,7 @@ export interface SpotifyTrack {
   albumArtUrl: string | null; durationMs: number; explicit: boolean;
 }
 export type MatchSource = 'manual' | 'pco_link' | 'auto';
-export type ReviewReason = 'low_confidence' | 'close_call' | 'no_match' | 'explicit' | 'pco_link_changed';
+export type ReviewReason = 'low_confidence' | 'close_call' | 'no_match' | 'explicit' | 'pco_link_changed' | 'other_arrangement';
 
 /** A plan as the sync saw it: `date` is the calendar day in the PCO organization's time zone, `time` the first service start (ISO). */
 export interface PlanRef { id: string; title: string | null; date: string; time: string }

@@ -13,6 +13,7 @@ const REASONS: Record<ReviewReason, string> = {
   no_match: 'No match was found on Spotify, so the song is left off.',
   explicit: 'The only version found is explicit, so the song is left off.',
   pco_link_changed: 'The Spotify link in Planning Center changed since a match was chosen.',
+  other_arrangement: 'You chose this track for another arrangement of this song. Use it for this one too?',
 };
 
 const LINK_KINDS: Record<string, string> = { spotify: 'Spotify', youtube: 'YouTube', apple_music: 'Apple Music', other: 'Link' };
@@ -116,12 +117,14 @@ function Candidates({
   label,
   tracks,
   currentId,
+  currentLabel,
   onUse,
   busy,
 }: {
   label: string;
   tracks: SpotifyTrack[];
   currentId?: string | null;
+  currentLabel?: string;
   onUse: (t: SpotifyTrack) => void;
   busy: boolean;
 }) {
@@ -129,7 +132,7 @@ function Candidates({
     <ul className="candidates" aria-label={label}>
       {tracks.map((t) => (
         <li key={t.id}>
-          <CandidateCard track={t} current={t.id === currentId} busy={busy} onUse={() => onUse(t)} />
+          <CandidateCard track={t} current={t.id === currentId} currentLabel={currentLabel} busy={busy} onUse={() => onUse(t)} />
         </li>
       ))}
     </ul>
@@ -178,6 +181,7 @@ function SearchBox({ songKey, onUse, busy }: { songKey: Key; onUse: (t: SpotifyT
 function ReviewRow({ item, onSaved, onCancel }: { item: ReviewItem; onSaved: (msg: string, track: SpotifyTrack) => void; onCancel?: () => void }) {
   const choose = useChoose(onSaved);
   const use = (t: SpotifyTrack) => choose.mutate({ key: item, track: t });
+  const currentLabel = item.reason === 'other_arrangement' ? `Your choice for ${item.otherArrangementName || 'another arrangement'}` : undefined;
   return (
     <article className="review-item" data-song-key={keyId(item)}>
       <div className="review-song">
@@ -187,7 +191,7 @@ function ReviewRow({ item, onSaved, onCancel }: { item: ReviewItem; onSaved: (ms
       </div>
       <div className="review-picks">
         {item.candidates.length > 0 ? (
-          <Candidates label={`Spotify candidates for ${item.song.title}`} tracks={item.candidates} currentId={item.current?.id} onUse={use} busy={choose.isPending} />
+          <Candidates label={`Spotify candidates for ${item.song.title}`} tracks={item.candidates} currentId={item.current?.id} currentLabel={currentLabel} onUse={use} busy={choose.isPending} />
         ) : (
           <p className="muted">No candidates. Search below.</p>
         )}
