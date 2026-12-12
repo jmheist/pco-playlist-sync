@@ -15,7 +15,7 @@ test('capture documentation screenshots', async ({ page }) => {
   await page.getByRole('button', { name: 'Create owner account' }).click();
 
   await expect(page.getByRole('heading', { name: 'Planning Center' })).toBeVisible();
-  await page.getByLabel('Application ID').fill('example-application-id');
+  await page.getByLabel('Client ID').fill('example-client-id-pco');
   await page.getByLabel('Secret').fill('example-secret');
   await shot('setup-pco');
   await page.getByRole('button', { name: 'Test and save' }).click();

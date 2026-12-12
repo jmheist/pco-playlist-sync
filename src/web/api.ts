@@ -380,10 +380,10 @@ const MESSAGES: Record<string, string> = {
   restarting: 'The app is restarting after a backup restore. Try again in a few seconds.',
   restart_in_progress: 'A restore is already in progress. Wait for the app to restart.',
   setup_incomplete: 'Connect Planning Center and Spotify before finishing setup.',
-  pco_auth_failed: 'Planning Center didn’t accept these credentials. Check the application ID and secret.',
+  pco_auth_failed: 'Planning Center didn’t accept these credentials. Check the client ID and secret.',
   pco_unavailable: 'Planning Center isn’t responding right now. Try again in a minute.',
   pco_not_connected: 'Planning Center isn’t connected yet. Connect it in setup.',
-  pco_reconnect_required: 'Planning Center rejected the saved credentials. Enter a new application ID and secret.',
+  pco_reconnect_required: 'Planning Center rejected the saved credentials. Enter a new client ID and secret.',
   pco_version_unsupported:
     'Planning Center no longer supports the API version this release of the app uses. Update the app; your credentials are fine.',
   pco_org_mismatch:

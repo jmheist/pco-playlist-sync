@@ -119,7 +119,7 @@ describe('setup flow', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ code: 'pco_auth_failed' });
-    expect(res.json().error).toMatch(/application ID and secret/);
+    expect(res.json().error).toMatch(/client ID and secret/);
     expect(services.pcoConnected()).toBe(false);
     expect(db.select().from(secretsTable).all()).toEqual([]);
     expect(queryAudit(db, { action: 'connection.pco_set', limit: 10 }).items).toEqual([]);

@@ -13,7 +13,7 @@ test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, d
 
   // 2. Planning Center (read-only token).
   await expect(page.getByRole('heading', { name: 'Planning Center' })).toBeVisible();
-  await page.getByLabel('Application ID').fill('e2e-app');
+  await page.getByLabel('Client ID').fill('e2e-app');
   await page.getByLabel('Secret').fill('e2e-secret');
   await page.getByRole('button', { name: 'Test and save' }).click();
 
