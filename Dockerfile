@@ -30,6 +30,12 @@ COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
+# Beta builds pass their version (for example 0.0.1-beta.3) so the app reports it; releases already carry the
+# right version in package.json. Declared this late so changing it only rebuilds this layer.
+ARG APP_VERSION=""
+RUN if [ -n "$APP_VERSION" ]; then \
+      node -e 'const fs=require("node:fs");const v=process.argv[1];if(!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v)){console.error("APP_VERSION is not a version: "+v);process.exit(1)}const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=v;fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")' "$APP_VERSION"; \
+    fi
 # `pps reset-owner | list-backups | restore-backup <file>` (run with: docker exec <container> pps ...)
 RUN printf '#!/bin/sh\nexec node /app/dist/server/cli.js "$@"\n' > /usr/local/bin/pps \
  && chmod 755 /usr/local/bin/pps \
