@@ -48,7 +48,7 @@ describe('Playlists', () => {
     base();
     renderWithProviders(<Playlists />, { route: '/playlists' });
     await userEvent.click(await screen.findByRole('button', { name: 'Add a playlist' }));
-    expect(await screen.findByLabelText('Service type')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Service type in Planning Center')).toBeInTheDocument();
   });
 
   it('pins a setlist to a future plan and unpins it', async () => {
