@@ -54,6 +54,22 @@ export class TrackNotFoundError extends Error {
 }
 
 const KEEP = 5;
+/** Bump when scoring changes so rows still in review search once more. Stored inside songSnapshotJson. */
+export const MATCHER_VERSION = 2;
+
+const snapshotOf = (song: PlanSong): string => JSON.stringify({ ...song, matcherVersion: MATCHER_VERSION });
+
+function snapshotCurrent(json: string | null, song: PlanSong): boolean {
+  if (!json) return false;
+  try {
+    const s = JSON.parse(json) as Partial<PlanSong> & { matcherVersion?: number };
+    if (s.matcherVersion !== MATCHER_VERSION) return false;
+    const pick = (x: Partial<PlanSong>) => JSON.stringify([x.title, x.author, x.arrangementName, x.links]);
+    return pick(s) === pick(song);
+  } catch {
+    return false;
+  }
+}
 type Row = typeof songMatches.$inferSelect;
 
 /** Track ID from an open.spotify.com/track/<id> URL or spotify:track:<id> URI; null for anything else. */
@@ -181,20 +197,45 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
   }
 
   // 3. Previous automatic choice.
-  // A row still in review is re-scored (the scoring may have improved) instead of reused.
   const auto = [rows.arr, rows.song].find((r) => r?.source === 'auto' && r.spotifyTrackId);
+  let hints: string[] | null = null;
   if (auto && !auto.needsReview) {
     const t = await getTrack(ctx, auto.spotifyTrackId!);
-    if (isClean(t)) {
-      return { track: t, source: 'auto', needsReview: pending };
-    }
+    if (isClean(t)) return { track: t, source: 'auto', needsReview: pending };
     if (t) pending = 'explicit';
+  } else if (auto) {
+    // In review: re-score the stored candidates (no search) with the current matcher.
+    hints = await fetchHintTitles(song.links, ctx.fetch);
+    const opts = { threshold: ctx.settings.get('matchThreshold'), margin: ctx.settings.get('closeCallMargin'), keep: KEEP };
+    const rank = rankCandidates(song, parseTracks(auto.candidatesJson), hints, opts);
+    const top = rank.ranked[0];
+    if (top && rank.needsReview === null && top.score >= opts.threshold) {
+      ctx.trackCache.set(top.track.id, top.track);
+      db.update(songMatches)
+        .set({
+          spotifyTrackId: top.track.id,
+          confidence: top.score,
+          needsReview: false,
+          reviewReason: null,
+          songSnapshotJson: snapshotOf(song),
+          updatedAt: new Date(),
+        })
+        .where(eq(songMatches.id, auto.id))
+        .run();
+      return { track: top.track, source: 'auto', needsReview: pending };
+    }
+    if (snapshotCurrent(auto.songSnapshotJson, song)) {
+      // Nothing changed since this row was last searched: keep its candidates and track as they are.
+      const t = await getTrack(ctx, auto.spotifyTrackId!);
+      if (isClean(t)) return { track: t, source: 'auto', needsReview: auto.reviewReason ?? pending };
+      if (t) pending = 'explicit';
+    }
   }
 
   // 4. Search.
   const threshold = ctx.settings.get('matchThreshold');
   const opts = { threshold, margin: ctx.settings.get('closeCallMargin'), keep: KEEP };
-  const hints = await fetchHintTitles(song.links, ctx.fetch);
+  hints ??= await fetchHintTitles(song.links, ctx.fetch);
   const merged = new Map<string, SpotifyTrack>();
   let rank = rankCandidates(song, [], hints, opts);
   for (const query of searchQueries(song, hints)) {
@@ -216,7 +257,7 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
       needsReview: reason !== null,
       reviewReason: reason,
       candidatesJson: JSON.stringify(rank.ranked.map((r) => r.track)),
-      songSnapshotJson: JSON.stringify(song),
+      songSnapshotJson: snapshotOf(song),
       updatedBy: 'system',
     });
   }

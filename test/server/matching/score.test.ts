@@ -224,7 +224,7 @@ describe('arrangement name and video artist as artist hints', () => {
     expect(scoreCandidate({ ...agbtc, arrangementName: null }, kk, [])).toBeCloseTo(0.7);
   });
 
-  it.each(['Default Arrangement', 'default', 'Original', 'Standard', 'Acoustic', 'Chart', 'Lead Sheet', 'Arrangement', 'Bb', 'C', 'F#m'])(
+  it.each(['Key of G', 'Live', 'Original Key', 'Kids', 'Youth', 'Band', 'Choir', 'Version', 'Cover', 'Default Arrangement', 'default', 'Original', 'Standard', 'Acoustic', 'Chart', 'Lead Sheet', 'Arrangement', 'Bb', 'C', 'F#m'])(
     'arrangement "%s" adds no artist', (name) => {
       expect(scoreCandidate({ ...agbtc, arrangementName: name }, kk, [])).toBeCloseTo(0.7);
     });
@@ -254,5 +254,14 @@ describe('arrangement name and video artist as artist hints', () => {
   it('still never ranks an explicit track', () => {
     const r = rankCandidates(agbtc, [{ ...kk, explicit: true }], [video], opts);
     expect(r.ranked).toEqual([]);
+  });
+
+  it('two same-title tracks that both match the arrangement are a close call; so are two that neither matches', () => {
+    const a = track({ id: 'a', name: 'All Glory Be to Christ', artists: ['Kings Kaleidoscope'] });
+    const b = track({ id: 'b', name: 'All Glory Be to Christ', artists: ['Bethel'] });
+    const both = { ...agbtc, author: null, arrangementName: 'Kings Kaleidoscope Bethel' };
+    expect(rankCandidates(both, [a, b], [], opts).needsReview).toBe('close_call');
+    const neither = { ...agbtc, author: null, arrangementName: null };
+    expect(rankCandidates(neither, [a, b], [], { ...opts, threshold: 0.6 }).needsReview).toBe('close_call');
   });
 });

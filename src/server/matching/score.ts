@@ -52,13 +52,16 @@ function artistOverlap(authors: string[], artists: string[]): boolean {
 
 type ScoredSong = Pick<PlanSong, 'title' | 'author'> & { arrangementName?: string | null };
 
-const NOISE_PHRASES = ['default arrangement', 'lead sheet', 'default', 'original', 'standard', 'acoustic', 'chart', 'arrangement'];
+const NOISE_PHRASES = [
+  'default arrangement', 'lead sheet', 'original key', 'default', 'original', 'standard', 'acoustic', 'chart',
+  'arrangement', 'live', 'kids', 'youth', 'band', 'choir', 'version', 'cover',
+];
 const BARE_KEY = /^[a-g][#b]?m?$/;
 
 /** The arrangement name as an artist name, or null when it is only noise ("Default Arrangement", "Bb"...). */
 export function arrangementArtist(name: string | null | undefined): string | null {
   if (!name) return null;
-  let n = ` ${normalizeName(name)} `;
+  let n = ` ${normalizeName(name)} `.replace(/ key of [a-g]b? /g, ' ');
   for (const phrase of NOISE_PHRASES) n = n.split(` ${phrase} `).join(' ');
   // Removing a phrase leaves its trailing space behind, so a second pass catches adjacent phrases.
   for (const phrase of NOISE_PHRASES) n = n.split(` ${phrase} `).join(' ');
@@ -67,7 +70,7 @@ export function arrangementArtist(name: string | null | undefined): string | nul
   return name.trim();
 }
 
-const VIDEO_NOISE = /\b(?:official|music video|lyric video|lyrics|video|audio|visualizer|live)\b/gi;
+const VIDEO_NOISE = /\b(?:official|music video|lyric video|lyrics|video|audio|visualizer|live|acoustic|cover)\b/gi;
 
 /** Ways to read a video title as "<title> <sep> <artist>", "<artist> <sep> <title>", or "<title> (<artist>)". */
 function videoSplits(video: string): { title: string; artist: string }[] {

@@ -152,9 +152,43 @@ describe('resolveSong', () => {
       addCat(kk);
       searchResults = [kk];
       const r = await resolveSong(ctx, agbtc);
+      expect(search).not.toHaveBeenCalled();
       expect(r).toMatchObject({ source: 'auto', needsReview: null });
       expect(rows()[0]).toMatchObject({ needsReview: false, reviewReason: null });
       expect(listNeedsReview(ctx.db)).toEqual([]);
+    });
+
+    const seedReview = async (snapshot: object, cands: SpotifyTrack[]) => {
+      const { songMatches: sm } = await import('../../../src/server/db/schema.js');
+      const bad = track('bad', { name: 'Other Song', artists: ['Nobody'] });
+      addCat(bad, ...cands);
+      ctx.db.insert(sm).values({
+        id: 'r2', pcoSongId: '11144597', pcoArrangementId: 'a9', source: 'auto', spotifyTrackId: 'bad',
+        confidence: 0.2, needsReview: true, reviewReason: 'low_confidence', candidatesJson: JSON.stringify([bad, ...cands]),
+        songSnapshotJson: JSON.stringify(snapshot), updatedBy: 'system', updatedAt: new Date(),
+      }).run();
+    };
+
+    it('a row from an older matcher that still fails is searched once, then reused', async () => {
+      await seedReview(agbtc, []); // no matcherVersion
+      searchResults = [track('meh', { name: 'Unrelated', artists: ['Nobody'] })];
+      await resolveSong(ctx, agbtc);
+      expect(search).toHaveBeenCalled();
+      search.mockClear();
+      const r = await resolveSong(ctx, agbtc);
+      expect(search).not.toHaveBeenCalled();
+      expect(r.needsReview).toBe('low_confidence');
+    });
+
+    it('a changed song is searched again; an unchanged one keeps its candidates untouched', async () => {
+      const { MATCHER_VERSION } = await import('../../../src/server/matching/resolve.js');
+      await seedReview({ ...agbtc, matcherVersion: MATCHER_VERSION }, []);
+      const before = rows()[0]!.candidatesJson;
+      await resolveSong(ctx, agbtc);
+      expect(search).not.toHaveBeenCalled();
+      expect(rows()[0]!.candidatesJson).toBe(before);
+      await resolveSong(ctx, { ...agbtc, arrangementName: 'Other' });
+      expect(search).toHaveBeenCalled();
     });
 
     it('never replaces a manual choice', async () => {
