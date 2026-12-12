@@ -15,7 +15,7 @@ test('capture documentation screenshots', async ({ page }) => {
   await page.getByRole('button', { name: 'Create owner account' }).click();
 
   await expect(page.getByRole('heading', { name: 'Planning Center' })).toBeVisible();
-  await page.getByLabel('Application ID').fill('example-application-id');
+  await page.getByLabel('Client ID').fill('example-client-id-pco');
   await page.getByLabel('Secret').fill('example-secret');
   await shot('setup-pco');
   await page.getByRole('button', { name: 'Test and save' }).click();
@@ -34,7 +34,7 @@ test('capture documentation screenshots', async ({ page }) => {
   await page.getByRole('button', { name: 'Finish sign-in' }).click();
 
   await expect(page.getByRole('heading', { name: 'Playlists', level: 2 })).toBeVisible();
-  await page.getByLabel('Service type').selectOption({ label: E2E.serviceTypeName });
+  await page.getByLabel('Service type in Planning Center').selectOption({ label: E2E.serviceTypeName });
   await page.getByText('Create a new playlist').click();
   await expect(page.getByLabel('Playlist name')).toHaveValue(E2E.setlistName);
   await page.getByRole('button', { name: 'Save playlist' }).click();

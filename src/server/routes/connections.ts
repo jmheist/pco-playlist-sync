@@ -96,7 +96,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
       org = await s.pcoFor(creds).getOrganization(); // GET only
     } catch (e) {
       if (e instanceof PcoAuthError) {
-        throw new ApiError(400, 'pco_auth_failed', 'Planning Center rejected these credentials. Check the application ID and secret.');
+        throw new ApiError(400, 'pco_auth_failed', 'Planning Center rejected these credentials. Check the client ID and secret.');
       }
       if (e instanceof PcoVersionUnsupportedError) {
         throw new ApiError(

@@ -46,7 +46,9 @@ describe('Setup wizard', () => {
     });
     renderWithProviders(<Setup />, { route: '/setup' });
     expect(await screen.findByRole('heading', { name: 'Spotify app' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Application ID')).not.toBeInTheDocument();
+    // Both steps have a "Client ID" field; the Planning Center one must be gone.
+    expect(document.getElementById('pco-app')).toBeNull();
+    expect(document.getElementById('sp-id')).not.toBeNull();
     expect(screen.getByText(/must have Premium/)).toBeInTheDocument();
   });
 
@@ -72,7 +74,7 @@ describe('Setup wizard', () => {
     await userEvent.click(within(steps).getByRole('button', { name: 'Planning Center' }));
     expect(screen.getByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
     expect(screen.getByText(/Connected to Grace Church/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Application ID')).toBeInTheDocument();
+    expect(screen.getByLabelText('Client ID')).toBeInTheDocument();
   });
 
   it('reopens the Planning Center step when the saved credentials no longer work (e.g. secret.key changed)', async () => {
@@ -85,7 +87,7 @@ describe('Setup wizard', () => {
     renderWithProviders(<Setup />, { route: '/setup' });
     expect(await screen.findByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
     expect(screen.getByText(/saved Planning Center credentials no longer work/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Application ID')).toBeInTheDocument();
+    expect(screen.getByLabelText('Client ID')).toBeInTheDocument();
   });
 
   it('skips to playlists when both are connected', async () => {
@@ -99,6 +101,8 @@ describe('Setup wizard', () => {
     });
     renderWithProviders(<Setup />, { route: '/setup' });
     expect(await screen.findByRole('heading', { name: 'Playlists' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Build your first playlist' })).toBeInTheDocument();
+    expect(screen.getByText(/Start by building one playlist/)).toBeInTheDocument();
   });
 
   it('paste mode: shows the redirect URI, opens Spotify, then submits the pasted address', async () => {
@@ -185,7 +189,7 @@ describe('Setup wizard', () => {
       'PUT /api/connections/pco': reply(400, { code: 'pco_auth_failed', error: 'x' }),
     });
     renderWithProviders(<Setup />, { route: '/setup' });
-    await userEvent.type(await screen.findByLabelText('Application ID'), 'app');
+    await userEvent.type(await screen.findByLabelText('Client ID'), 'app');
     await userEvent.type(screen.getByLabelText('Secret'), 'sec');
     await userEvent.click(screen.getByRole('button', { name: 'Test and save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Planning Center didn’t accept/);

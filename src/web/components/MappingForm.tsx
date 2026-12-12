@@ -131,7 +131,7 @@ export function MappingForm({ onSaved }: Props) {
       </fieldset>
 
       <div className="field">
-        <label htmlFor={`${id}-st`}>Service type</label>
+        <label htmlFor={`${id}-st`}>Service type in Planning Center</label>
         <select
           id={`${id}-st`}
           value={serviceTypeId}

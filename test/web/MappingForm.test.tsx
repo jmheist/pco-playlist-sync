@@ -36,7 +36,7 @@ function base(extra: Record<string, unknown> = {}) {
 
 async function chooseServiceType() {
   await screen.findByRole('option', { name: 'Sunday Morning' });
-  await userEvent.selectOptions(screen.getByLabelText('Service type'), 'st1');
+  await userEvent.selectOptions(screen.getByLabelText('Service type in Planning Center'), 'st1');
 }
 
 describe('MappingForm', () => {

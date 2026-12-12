@@ -242,12 +242,12 @@ function PcoStep({ conns, onDone }: { conns: Connections | undefined; onDone: ()
         ) : (
           'Planning Center’s developer page'
         )}
-        , create a token under <strong>Personal Access Tokens</strong>, and paste its application ID and secret here. The
+        , create a token under <strong>Personal Access Tokens</strong>, and paste its client ID and secret here. The
         token’s version settings don’t matter: the app always asks for the version it was built for. It only ever reads
         from Planning Center. Replacing the token later keeps all your playlists and their links.
       </p>
       <div className="field">
-        <label htmlFor="pco-app">Application ID</label>
+        <label htmlFor="pco-app">Client ID</label>
         <input id="pco-app" autoComplete="off" spellCheck={false} value={appId} onChange={(e) => setAppId(e.target.value)} />
       </div>
       <div className="field">
@@ -279,22 +279,35 @@ function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefined; onD
       <p className="note">{PREMIUM_NOTE}</p>
       <ol className="instructions">
         <li>
-          Sign in to the{' '}
+          Open the{' '}
           <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">
             Spotify developer dashboard
-          </a>{' '}
-          with the account that will own the playlists, and create an app that uses the Web API.
+          </a>
+          , signed in with the account that will own the playlists, and choose <strong>Create app</strong>.
+        </li>
+        <li>
+          <strong>App name</strong> and <strong>App description</strong>: anything you like, for example “Church
+          Playlists” and “Builds playlists from Planning Center”. Leave <strong>Website</strong> blank.
         </li>
         <li>
           {redirectUri ? (
             <>
-              Add this redirect URI to the app: <CopyText text={redirectUri} />
+              <strong>Redirect URI</strong>: paste <CopyText text={redirectUri} /> exactly, then choose <strong>Add</strong>.
             </>
           ) : (
-            'Add the redirect URI shown on the next step to the app.'
+            <>
+              <strong>Redirect URI</strong>: paste the address shown on the next step exactly, then choose <strong>Add</strong>.
+            </>
           )}
         </li>
-        <li>Copy the app’s client ID and client secret here.</li>
+        <li>
+          If the form asks which APIs or SDKs you’ll use, choose <strong>Web API</strong>. Tick the box agreeing to
+          Spotify’s terms and choose <strong>Save</strong>.
+        </li>
+        <li>
+          On the app’s page, open <strong>Settings</strong>. Copy the <strong>Client ID</strong>, then choose{' '}
+          <strong>View client secret</strong> and copy the <strong>Client secret</strong>. Paste both below.
+        </li>
       </ol>
       <div className="field">
         <label htmlFor="sp-id">Client ID</label>
@@ -370,8 +383,10 @@ function SpotifySignInStep({ conns, clearError, onDone }: { conns: Connections |
             <li>
               <button type="button" className="secondary" onClick={() => browser.openInNewTab(flow.authorizeUrl)}>
                 Open Spotify sign-in
-              </button>{' '}
-              and choose Agree. Spotify then sends that tab to an address that won’t load. That’s expected.
+              </button>
+              . Spotify shows <strong>Allow Spotify to connect to</strong> with your app’s name and the account it will use.
+              If that isn’t the account that should own the playlists, choose <strong>Not you?</strong> and switch. Then
+              choose <strong>Agree</strong>. Spotify sends that tab to an address that won’t load. That’s expected.
             </li>
             <li>
               Copy the whole address from that tab’s address bar and paste it here.
@@ -415,7 +430,11 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
   return (
     <div>
       <h2>Playlists</h2>
-      <p>Choose what each Spotify playlist follows in Planning Center. Add as many as you like; you can change them later.</p>
+      <p>
+        {count > 0
+          ? 'Add another playlist below, or finish setup. You can add, change or remove playlists any time later on the Playlists page.'
+          : 'Start by building one playlist: pick a Planning Center service type and what the playlist should follow. Once it’s saved you can add more here, or finish setup and add them later on the Playlists page.'}
+      </p>
       {count > 0 && (
         <ul className="mapping-list">
           {mappings.data!.map((m) => (
@@ -434,14 +453,15 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
           {saved}
         </p>
       )}
-      <h3>{count > 0 ? 'Add another playlist' : 'Add a playlist'}</h3>
+      <h3>{count > 0 ? 'Add another playlist' : 'Build your first playlist'}</h3>
       <MappingForm
         onSaved={(r) => {
           const problem = r.sync?.result === 'error' ? ` The first sync failed: ${r.sync.error ?? 'see the logs'}.` : '';
-          setSaved(`Saved “${r.mapping.name}”.${problem}`);
+          setSaved(`Saved “${r.mapping.name}”.${problem} Add another below, or choose Finish setup.`);
         }}
       />
       <div className="finish">
+        {count === 0 && <p className="muted">You can also finish now and build playlists later.</p>}
         {finish.isError && <ErrorText error={finish.error} />}
         <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate()} disabled={finish.isPending}>
           {finish.isPending ? 'Finishing…' : 'Finish setup'}
