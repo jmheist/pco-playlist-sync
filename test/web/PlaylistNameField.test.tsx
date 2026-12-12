@@ -9,11 +9,11 @@ import { mockApi, renderWithProviders } from './helpers';
 
 const plan = { title: 'Night of Prayer', date: '2099-12-13' };
 
-function Harness({ type, initial }: { type: PlaylistType; initial: string }) {
+function Harness({ type, initial, planCount }: { type: PlaylistType; initial: string; planCount?: number }) {
   const [name, setName] = useState(initial);
   return (
     <form onKeyDown={focusNameProblemOnEnter} onSubmit={(e) => e.preventDefault()}>
-      <PlaylistNameField id="n" label="Playlist name" value={name} onChange={setName} type={type} previewPlan={plan} />
+      <PlaylistNameField id="n" label="Playlist name" value={name} onChange={setName} type={type} previewPlan={plan} planCount={planCount} />
       <label htmlFor="other">Other</label>
       <input id="other" />
       <button type="submit" disabled={name.includes('{')}>
@@ -36,6 +36,25 @@ describe('PlaylistNameField', () => {
     expect(input).toHaveValue('{plan-title} – Event Setlist');
     expect(screen.getByText(/^Now:/)).toHaveTextContent('Now: Night of Prayer – Event Setlist');
     expect(input).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('on a Plans playlist, gives the one-plan or several-plans help', () => {
+    const { unmount } = render(<Harness type="plan" initial="Retreat" planCount={1} />);
+    expect(screen.getByText(/You can use/)).toHaveTextContent('You can use {plan-title} and {plan-date} in the name.');
+    expect(screen.getByRole('button', { name: 'Insert {plan-title}' })).toBeInTheDocument();
+    unmount();
+    render(<Harness type="plan" initial="Retreat" planCount={2} />);
+    expect(screen.getByText(/You can use/)).toHaveTextContent(
+      'You can use {plan-date} in the name. It becomes the dates of the plans, such as Feb 5 – 7.',
+    );
+    expect(screen.queryByRole('button', { name: 'Insert {plan-title}' })).not.toBeInTheDocument();
+  });
+
+  it('on a Plans playlist with several plans, refuses {plan-title} with the verbatim message', () => {
+    render(<Harness type="plan" initial="{plan-title}" planCount={2} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '⚠ This playlist has more than one plan, so {plan-title} can’t be used. Type the event’s name instead, for example “Winter Retreat – {plan-date}”.',
+    );
   });
 
   it('on a songbook, shows a red inline message at once, with a one-click fix', async () => {

@@ -146,7 +146,7 @@ async function runOne(
     // A name template follows the plan these tracks came from. Spotify is only told when the name actually changes.
     let name = m.name;
     if (m.nameTemplate && d.plan?.date) {
-      const wanted = renderName(m.nameTemplate, d.plan);
+      const wanted = renderName(m.nameTemplate, { ...d.plan, endDate: d.planEndDate });
       if (wanted !== m.name) {
         await ctx.spotify.updatePlaylistDetails(m.spotifyPlaylistId, { name: wanted });
         name = wanted;

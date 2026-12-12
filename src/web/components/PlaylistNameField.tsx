@@ -12,7 +12,8 @@ import type { PlaylistType } from '../../shared/types';
 import type { Plan } from '../api';
 
 /** True when the name can be saved for this kind of playlist. */
-export const nameReady = (name: string, type: PlaylistType): boolean => name.trim() !== '' && nameProblem(name, type) === null;
+export const nameReady = (name: string, type: PlaylistType, planCount = 1): boolean =>
+  name.trim() !== '' && nameProblem(name, type, planCount) === null;
 
 /** The plan facts a preview needs, from a plan as the API lists it (local day in this browser's time zone). */
 export function namePlanOf(p: Plan): NamePlan {
@@ -48,13 +49,17 @@ interface Props {
   type: PlaylistType;
   /** The plan the placeholders would be filled from right now, if known. */
   previewPlan: NamePlan | null;
+  /** Plans playlists: how many plans are followed (several plans can't use {plan-title}). */
+  planCount?: number;
   note?: ReactNode;
 }
 
 /** A playlist name with {plan-title}/{plan-date} help, a live preview and an inline problem message. */
-export function PlaylistNameField({ id, label, value, onChange, type, previewPlan, note }: Props) {
+export function PlaylistNameField({ id, label, value, onChange, type, previewPlan, planCount = 1, note }: Props) {
   const input = useRef<HTMLInputElement>(null);
-  const problem = nameProblem(value, type);
+  const problem = nameProblem(value, type, planCount);
+  const several = type === 'plan' && planCount >= 2;
+  const chips = several ? PLACEHOLDERS.filter((p) => p === 'plan-date') : PLACEHOLDERS;
   const empty = value.trim() === '';
   const usesPlaceholders = hasPlaceholders(value);
 
@@ -109,7 +114,7 @@ export function PlaylistNameField({ id, label, value, onChange, type, previewPla
         <div className="muted field-note name-help" id={`${id}-help`}>
           <p>
             You can use{' '}
-            {PLACEHOLDERS.map((p, i) => (
+            {chips.map((p, i) => (
               <span key={p}>
                 {i > 0 && ' and '}
                 <button type="button" className="placeholder-chip" onClick={() => insert(p)} aria-label={`Insert {${p}}`}>
@@ -117,7 +122,11 @@ export function PlaylistNameField({ id, label, value, onChange, type, previewPla
                 </button>
               </span>
             ))}{' '}
-            in the name. They’re filled in from the plan this playlist is following.
+            {several
+              ? 'in the name. It becomes the dates of the plans, such as Feb 5 – 7.'
+              : type === 'plan'
+                ? 'in the name.'
+                : 'in the name. They’re filled in from the plan this playlist is following.'}
           </p>
           {usesPlaceholders && (
             <p className="name-preview" aria-live="polite">

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { PlaylistType } from '../../shared/types';
 import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan, type PlanRefLite } from '../api';
+import { namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
 import { PlanChecklist, usePlanWindow } from './PlanChecklist';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from './PlaylistPicker';
@@ -69,7 +70,17 @@ export function MappingForm({ onSaved, initial }: Props) {
 
   const st = serviceTypes.data?.find((t) => t.id === serviceTypeId);
   const plan = planIds.length === 1 ? windowPlans.data?.find((p) => p.id === planIds[0]) : undefined;
-  const namePlan = type === 'plan' ? (planIds.length === 1 ? plan : undefined) : type === 'setlist' ? nextPlanOf(plans.data) : undefined;
+  const tickedPlans = (windowPlans.data ?? []).filter((p) => planIds.includes(p.id));
+  const namePlan =
+    type === 'plan'
+      ? namePlanFrom(tickedPlans.map(namePlanOf))
+      : type === 'setlist'
+        ? (() => {
+            const next = nextPlanOf(plans.data);
+            return next ? namePlanOf(next) : null;
+          })()
+        : null;
+  const planCount = type === 'plan' ? planIds.length : 1;
   const suggestedName = !st
     ? ''
     : type === 'setlist'
@@ -111,7 +122,7 @@ export function MappingForm({ onSaved, initial }: Props) {
     serviceTypeId !== '' &&
     (type !== 'plan' || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
-    pickerReady(playlist, suggestedName, type) &&
+    pickerReady(playlist, suggestedName, type, planCount) &&
     !save.isPending;
 
   function submit(e: FormEvent) {
@@ -225,7 +236,8 @@ export function MappingForm({ onSaved, initial }: Props) {
         onChange={setPlaylist}
         suggestedName={suggestedName}
         type={type}
-        previewPlan={namePlan ? namePlanOf(namePlan) : null}
+        previewPlan={namePlan}
+        planCount={planCount}
       />
 
       {error && (

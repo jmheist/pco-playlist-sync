@@ -11,7 +11,7 @@ import { planIdsOf, skipInputFor, skippedPlanIdsOf, skipWordsOf } from '../mappi
 import { syncMapping, type MappingResult } from '../sync/runner.js';
 import { MAX_PLANS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
 import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
-import { hasPlaceholders, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
+import { hasPlaceholders, namePlanFrom, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
 import { pcoId, spotifyId } from './connections.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
@@ -75,8 +75,8 @@ const skipSchema = z.object({ planId: pcoId });
 const skipParams = z.object({ id: z.string().min(1).max(64), planId: pcoId });
 
 /** Refuses a name with unknown placeholders, or any placeholder on a songbook (same rules and words as the form). */
-function checkName(name: string, type: PlaylistType): void {
-  const problem = nameProblem(name, type);
+function checkName(name: string, type: PlaylistType, planCount = 1): void {
+  const problem = nameProblem(name, type, planCount);
   if (problem) throw new ApiError(400, problem.code, problem.message, { placeholder: problem.placeholder });
 }
 
@@ -227,14 +227,15 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
    * The name to give Spotify now for a template. The next sync corrects it if the plan it follows turns out different;
    * with no plan to fill it from, the template's plain words (or the fallback) are used until there is one.
    */
-  async function renderNow(template: string, plan: PlanSummary | null, fallback: string): Promise<string> {
-    if (plan) return renderName(template, namePlan(plan));
+  async function renderNow(template: string, plans: PlanSummary[], fallback: string): Promise<string> {
+    const np = namePlanFrom(plans.map(namePlan));
+    if (np) return renderName(template, np);
     return stripPlaceholders(template) || fallback;
   }
 
-  /** The plan a mapping's name follows right now, if Planning Center can tell us. */
-  async function currentNamePlan(m: MappingRow): Promise<PlanSummary | null> {
-    if (!m.serviceTypeId || m.type === 'songbook') return null;
+  /** The plans a mapping's name follows right now (earliest first), if Planning Center can tell us. */
+  async function currentNamePlans(m: MappingRow): Promise<PlanSummary[]> {
+    if (!m.serviceTypeId || m.type === 'songbook') return [];
     const st = m.serviceTypeId;
     try {
       if (m.type === 'plan') {
@@ -246,12 +247,12 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
             if (!(e instanceof PcoHttpError && e.status === 404)) throw e;
           }
         }
-        return found.sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime())[0] ?? null;
+        return found.sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime());
       }
-      if (m.currentPlanId) return await s.pco().getPlan(st, m.currentPlanId);
-      return m.type === 'setlist' ? await nextPlan(st, m) : null;
+      const one = m.currentPlanId ? await s.pco().getPlan(st, m.currentPlanId) : m.type === 'setlist' ? await nextPlan(st, m) : null;
+      return one ? [one] : [];
     } catch (e) {
-      if (e instanceof PcoHttpError) return null;
+      if (e instanceof PcoHttpError) return [];
       throw e;
     }
   }
@@ -358,7 +359,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   app.post('/api/mappings', { preHandler: requireUser }, async (req, reply) => {
     const b = createSchema.parse(req.body);
     const requestedName = 'create' in b.playlist ? b.playlist.create.name : undefined;
-    if (requestedName !== undefined) checkName(requestedName, b.type);
+    if (requestedName !== undefined) checkName(requestedName, b.type, b.type === 'plan' ? new Set(b.planIds ?? [b.planId]).size : 1);
     const pco = s.pco();
     const types = await pco.listServiceTypes();
     const st = types.find((t) => t.id === b.serviceTypeId);
@@ -366,6 +367,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
     let defaultName: string;
     let plan: PlanSummary | null = null;
+    let namePlans: PlanSummary[] = [];
     let chosenIds: string[] = [];
     if (b.type === 'plan') {
       chosenIds = [...new Set(b.planIds ?? [b.planId!])];
@@ -373,6 +375,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
         chosenIds.map((pid) => pcoLookup(() => pco.getPlan(st.id, pid), 'unknown_plan', 'That plan was not found in Planning Center')),
       );
       plan = earliestPlan(looked);
+      namePlans = looked;
       defaultName = plan.title ?? `${st.name} – ${localDay(plan.firstTimeStart, s.settings.get('orgTimeZone'))}`;
     } else {
       defaultName = `${st.name} – ${b.type === 'setlist' ? 'Setlist' : 'Songbook'}`;
@@ -382,7 +385,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     let choice = b.playlist;
     if (nameTemplate !== null && 'create' in choice) {
       if (b.type === 'setlist') plan = await nextPlan(st.id);
-      choice = { create: { ...choice.create, name: await renderNow(nameTemplate, plan, defaultName) } };
+      choice = { create: { ...choice.create, name: await renderNow(nameTemplate, b.type === 'plan' ? namePlans : plan ? [plan] : [], defaultName) } };
     }
     const playlist = await resolvePlaylist(choice, b.confirmReplace, defaultName, null);
     const now = s.now();
@@ -495,11 +498,13 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
     // A name with placeholders becomes the template; the playlist gets it filled from the plan it follows now.
     let wantedName: string | undefined;
+    if (b.name !== undefined || newIds !== undefined) {
+      checkName(b.name ?? m0.nameTemplate ?? m0.name, m.type, m.type === 'plan' ? (newIds ?? currentIds).length : 1);
+    }
     if (b.name !== undefined) {
-      checkName(b.name, m.type);
       const template = hasPlaceholders(b.name) ? b.name : null;
       if (template !== m.nameTemplate) changes.nameTemplate = template;
-      wantedName = template === null ? b.name : await renderNow(template, await currentNamePlan(m), m.name);
+      wantedName = template === null ? b.name : await renderNow(template, await currentNamePlans(m), m.name);
     }
 
     let playlistId = m.spotifyPlaylistId;

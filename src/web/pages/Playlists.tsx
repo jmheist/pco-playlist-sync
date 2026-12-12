@@ -8,7 +8,7 @@ import { MappingForm, planLabel, type MappingFormInitial } from '../components/M
 import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
 import { PlanList } from '../components/PlanList';
 import { SkipWordsField } from '../components/SkipWordsField';
-import { MAX_PLAYLIST_NAME } from '../../shared/playlistName';
+import { MAX_PLAYLIST_NAME, namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
@@ -144,11 +144,14 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   });
   const windowPlans = usePlanWindow(serviceTypeId, isPlan);
   const followed = isPlan
-    ? planIds.length === 1
-      ? windowPlans.data?.find((p) => p.id === planIds[0])
-      : undefined
+    ? undefined
     : (plans.data?.find((p) => p.id === (stChanged ? '' : m.currentPlanId)) ?? (m.type === 'setlist' ? nextPlanOf(plans.data) : undefined));
-  const previewPlan = followed ? namePlanOf(followed) : null;
+  const previewPlan = isPlan
+    ? namePlanFrom((windowPlans.data ?? []).filter((p) => planIds.includes(p.id)).map(namePlanOf))
+    : followed
+      ? namePlanOf(followed)
+      : null;
+  const planCount = isPlan ? planIds.length : 1;
 
   const body: UpdateMapping = {};
   if (name.trim() !== typedName) body.name = name.trim();
@@ -164,11 +167,11 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
     body.confirmReplace = playlist.kind === 'existing' && playlist.confirmed;
   }
   const ready =
-    nameReady(name, m.type) &&
+    nameReady(name, m.type, planCount) &&
     serviceTypeId !== '' &&
     (!isPlan || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
-    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type)) &&
+    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type, planCount)) &&
     !save.isPending;
 
   const submit = (e: FormEvent) => {
@@ -200,6 +203,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
         onChange={setName}
         type={m.type}
         previewPlan={previewPlan}
+        planCount={planCount}
         note="Also renames the playlist on Spotify."
       />
       <div className="field">
@@ -292,6 +296,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
             selfMappingId={m.id}
             type={m.type}
             previewPlan={previewPlan}
+            planCount={planCount}
           />
           <p className="muted small">The current playlist stays on Spotify as it is.</p>
         </>

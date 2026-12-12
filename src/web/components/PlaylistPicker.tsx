@@ -15,9 +15,9 @@ export type PickerValue =
 const createName = (v: { name: string | null }, suggestedName: string) => (v.name ?? suggestedName).trim();
 
 /** True when the choice can be saved: a new playlist needs a valid name, one with tracks needs the replace confirmation. */
-export function pickerReady(v: PickerValue, suggestedName: string, type: PlaylistType): boolean {
+export function pickerReady(v: PickerValue, suggestedName: string, type: PlaylistType, planCount = 1): boolean {
   if (!v) return false;
-  if (v.kind === 'create') return nameReady(createName(v, suggestedName), type);
+  if (v.kind === 'create') return nameReady(createName(v, suggestedName), type, planCount);
   return v.trackCount === 0 || v.confirmed;
 }
 
@@ -44,12 +44,14 @@ interface Props {
   type: PlaylistType;
   /** The plan a new playlist's name placeholders would be filled from now. */
   previewPlan: NamePlan | null;
+  /** Plans playlists: how many plans are followed. */
+  planCount?: number;
 }
 
 const tracks = (n: number) => (n === 1 ? '1 track' : `${n} tracks`);
 
 /** Choose one of the connected account's own playlists, or a new one. Playlists used by other mappings are shown but can't be picked. */
-export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId, type, previewPlan }: Props) {
+export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId, type, previewPlan, planCount = 1 }: Props) {
   const group = useId();
   const [search, setSearch] = useState('');
   const playlists = useQuery({ queryKey: ['spotify-playlists'], queryFn: api.spotifyPlaylists });
@@ -94,6 +96,7 @@ export function PlaylistPicker({ value, onChange, suggestedName, selfMappingId, 
             onChange={(name) => onChange({ ...value, name })}
             type={type}
             previewPlan={previewPlan}
+            planCount={planCount}
           />
           <label className="check">
             <input type="checkbox" checked={value.isPublic} onChange={(e) => onChange({ ...value, isPublic: e.target.checked })} />

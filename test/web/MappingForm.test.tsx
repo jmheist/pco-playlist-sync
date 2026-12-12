@@ -150,6 +150,25 @@ describe('MappingForm', () => {
     expect(body).not.toHaveProperty('planId');
   });
 
+  it('ticking a second plan while the name has {plan-title} shows the problem and disables Save', async () => {
+    base({ 'GET /api/pco/service-types/st1/plans': twoPlans });
+    renderWithProviders(<MappingForm />);
+    await userEvent.click(screen.getByRole('radio', { name: /Plans/ }));
+    await chooseServiceType();
+    await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+    const group = await screen.findByRole('group', { name: 'Plans' });
+    await userEvent.click(await within(group).findByRole('checkbox', { name: /Christmas Day/ }));
+    const name = await screen.findByLabelText('Playlist name');
+    await userEvent.clear(name);
+    await userEvent.type(name, '{{plan-title}');
+    expect(screen.getByRole('button', { name: 'Save playlist' })).toBeEnabled();
+    await userEvent.click(within(group).getByRole('checkbox', { name: /Christmas Eve/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This playlist has more than one plan, so {plan-title} can’t be used. Type the event’s name instead, for example “Winter Retreat – {plan-date}”.',
+    );
+    expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+  });
+
   it('keeps a duplicated plan outside the window visible, checked and removable', async () => {
     base({ 'GET /api/pco/service-types/st1/plans': plans });
     renderWithProviders(

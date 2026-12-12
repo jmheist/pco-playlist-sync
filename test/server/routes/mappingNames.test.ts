@@ -105,6 +105,31 @@ describe('playlist names with placeholders', () => {
     expect(res.json().mapping).toMatchObject({ name: 'Dec 13 Night of Prayer', nameTemplate: '{plan-date} {plan-title}' });
   });
 
+  it('refuses {plan-title} on a Plans playlist with several plans, on create and on PATCH, until it is back to one', async () => {
+    addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    addPlan('p2', new Date('2026-12-20T15:00:00Z'), ['2'], 'Later');
+    const bad = await create('plan', '{plan-title}', { planIds: ['p1', 'p2'] });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ code: 'name_placeholder_not_allowed' });
+
+    const ok = await create('plan', '{plan-title}', { planId: 'p1' });
+    expect(ok.statusCode, ok.body).toBe(201);
+    const id = ok.json().mapping.id as string;
+    const two = await patch(`/api/mappings/${id}`, { planIds: ['p1', 'p2'] });
+    expect(two.statusCode).toBe(400);
+    expect(two.json()).toMatchObject({ code: 'name_placeholder_not_allowed' });
+    const one = await patch(`/api/mappings/${id}`, { planIds: ['p2'] });
+    expect(one.statusCode, one.body).toBe(200);
+  });
+
+  it('a Plans playlist with several plans renders {plan-date} as a range', async () => {
+    addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    addPlan('p2', new Date('2026-12-20T15:00:00Z'), ['2'], 'Later');
+    const res = await create('plan', 'Retreat – {plan-date}', { planIds: ['p2', 'p1'] });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().mapping.name).toBe('Retreat – Dec 13 – 20');
+  });
+
   it('refuses placeholders on a songbook and unknown placeholders anywhere, creating nothing', async () => {
     addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
     const songbook = await create('songbook', '{plan-title} – Songbook');
