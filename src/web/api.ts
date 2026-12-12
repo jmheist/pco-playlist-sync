@@ -17,7 +17,7 @@ export interface SetupStatus {
   setupComplete: boolean;
 }
 export interface Connections {
-  pco: { connected: boolean; orgName: string | null; needsReconnect: boolean; tokenPageUrl: string };
+  pco: { connected: boolean; orgName: string | null; needsReconnect: boolean; versionUnsupported: boolean; tokenPageUrl: string };
   spotify: {
     appConfigured: boolean;
     connected: boolean;
@@ -384,6 +384,10 @@ const MESSAGES: Record<string, string> = {
   pco_unavailable: 'Planning Center isn’t responding right now. Try again in a minute.',
   pco_not_connected: 'Planning Center isn’t connected yet. Connect it in setup.',
   pco_reconnect_required: 'Planning Center rejected the saved credentials. Enter a new application ID and secret.',
+  pco_version_unsupported:
+    'Planning Center no longer supports the API version this release of the app uses. Update the app; your credentials are fine.',
+  pco_org_mismatch:
+    'These credentials belong to a different Planning Center organization. Your playlists are linked to the current one, so nothing was changed. Create the token while signed in to the same organization.',
   spotify_app_not_configured: 'Enter the Spotify app’s client ID and secret first.',
   spotify_auth_failed: 'Spotify sign-in didn’t finish. Start the sign-in again and paste the whole address from the browser.',
   spotify_reconnect_required: 'The Spotify sign-in has expired or was revoked. Sign in to Spotify again.',

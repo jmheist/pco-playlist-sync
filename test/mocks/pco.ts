@@ -31,6 +31,10 @@ export interface PcoMockState {
   violations: string[];
   /** Every GET request URL seen. */
   requests: string[];
+  /** The X-PCO-API-Version header of every GET ('' when missing). */
+  apiVersions: string[];
+  /** Act as if Planning Center retired every version before this one (answers 400 unsupported_version_error). */
+  minApiVersion: string | null;
 }
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '../fixtures/pco');
@@ -50,6 +54,8 @@ export function fixtureState(): PcoMockState {
     now: new Date('2025-12-10T12:00:00Z'),
     violations: [],
     requests: [],
+    apiVersions: [],
+    minApiVersion: null,
   };
 }
 
@@ -101,6 +107,19 @@ export function createPcoMock() {
   const notFound = () => HttpResponse.json({ errors: [{ status: '404', title: 'Not Found' }] }, { status: 404 });
 
   const handlers: HttpHandler[] = [
+    // Runs first for every GET: records the requested API version and, when minApiVersion is set, answers like
+    // Planning Center does for a retired version. Returning nothing passes the request on to the handlers below.
+    http.get(/^https:\/\/api\.planningcenteronline\.com\//, ({ request }) => {
+      const version = request.headers.get('x-pco-api-version') ?? '';
+      state.apiVersions.push(version);
+      if (state.minApiVersion !== null && version < state.minApiVersion) {
+        return HttpResponse.json(
+          { errors: [{ status: '400', code: 'unsupported_version_error', title: 'Unsupported Version' }] },
+          { status: 400 },
+        );
+      }
+      return undefined;
+    }),
     http.get(`${PCO_MOCK_BASE}/services/v2`, ({ request }) => {
       track(request);
       return doc({ data: state.org });

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit, type Actor } from '../audit/audit.js';
 import { getSession, readSessionToken } from '../auth/sessions.js';
 import { mappings } from '../db/schema.js';
-import { PCO_TOKEN_PAGE_URL, PcoAuthError, PcoHttpError } from '../pco/http.js';
+import { PCO_TOKEN_PAGE_URL, PcoAuthError, PcoHttpError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { redirectUriFor, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
 import { PREMIUM_REQUIRED } from '../spotify/client.js';
 import type { RouteCtx } from './context.js';
@@ -44,14 +44,25 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
   const spotifyConnected = () => secrets.get('spotify.refreshToken') !== null;
 
   app.get('/api/connections', { preHandler: requireUser }, async (req) => {
-    const pco = { connected: s.pcoConnected(), orgName: null as string | null, needsReconnect: false, tokenPageUrl: PCO_TOKEN_PAGE_URL };
+    const pco = {
+      connected: s.pcoConnected(),
+      orgName: null as string | null,
+      needsReconnect: false,
+      /** Planning Center retired the API version this release uses: update the app (no new credentials needed). */
+      versionUnsupported: false,
+      tokenPageUrl: PCO_TOKEN_PAGE_URL,
+    };
     // Stored but undecryptable (secret.key changed or lost): ask for the credentials again.
     if (!pco.connected && (secrets.has('pco.appId') || secrets.has('pco.secret'))) pco.needsReconnect = true;
     if (pco.connected) {
       try {
-        pco.orgName = (await s.pco().getOrganization()).name;
+        const org = await s.pco().getOrganization();
+        pco.orgName = org.name;
+        // Installs from before pcoOrgId existed learn it here, so a later credential change can be checked.
+        if (settings.get('pcoOrgId') === null) settings.set('pcoOrgId', org.id, { kind: 'system' });
       } catch (e) {
         if (e instanceof PcoAuthError) pco.needsReconnect = true;
+        else if (e instanceof PcoVersionUnsupportedError) pco.versionUnsupported = true;
         else req.log.warn({ err: e }, 'Planning Center status probe failed');
       }
     }
@@ -87,8 +98,25 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
       if (e instanceof PcoAuthError) {
         throw new ApiError(400, 'pco_auth_failed', 'Planning Center rejected these credentials. Check the application ID and secret.');
       }
+      if (e instanceof PcoVersionUnsupportedError) {
+        throw new ApiError(
+          502,
+          'pco_version_unsupported',
+          'Planning Center no longer supports the API version this release uses. Update PCO Playlist Sync; your credentials are fine.',
+        );
+      }
       if (e instanceof PcoHttpError) throw new ApiError(502, 'pco_unavailable', 'Could not reach Planning Center; try again shortly');
       throw e;
+    }
+    // Playlists are linked by Planning Center IDs, which only exist in their own organization. A token for another
+    // organization would strand every mapping, so it is refused while any exist; nothing is changed.
+    const knownOrg = settings.get('pcoOrgId');
+    if (knownOrg !== null && knownOrg !== org.id && db.select({ id: mappings.id }).from(mappings).limit(1).get()) {
+      throw new ApiError(
+        409,
+        'pco_org_mismatch',
+        `These credentials belong to a different Planning Center organization (${org.name}). Your playlists are linked to the current one, so nothing was changed. Create the token while signed in to the same organization.`,
+      );
     }
     secrets.set('pco.appId', creds.appId);
     secrets.set('pco.secret', creds.secret);
@@ -97,6 +125,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     } catch {
       req.log.warn({ timeZone: org.timeZone }, 'PCO organization time zone is not a valid IANA zone; keeping the current one');
     }
+    if (knownOrg !== org.id) settings.set('pcoOrgId', org.id, req.actor!);
     audit(db, {
       actor: req.actor!,
       action: 'connection.pco_set',

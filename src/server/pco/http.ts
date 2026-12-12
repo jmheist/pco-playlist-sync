@@ -4,6 +4,15 @@
 export const DEFAULT_PCO_BASE_URL = 'https://api.planningcenteronline.com';
 /** Where people create a Personal Access Token. A page link for the setup wizard, never requested by the app. */
 export const PCO_TOKEN_PAGE_URL = `${DEFAULT_PCO_BASE_URL}/oauth/applications`;
+/**
+ * The Services API version every request asks for (X-PCO-API-Version). A request header overrides the version set on
+ * the token, so the token's own Versions settings never matter. Planning Center keeps old versions working; if it ever
+ * retires this one it answers 400 unsupported_version_error (PcoVersionUnsupportedError) and the app asks people to
+ * update. Moving to a newer version is a code change, tested like any other.
+ */
+export const PCO_API_VERSION = '2018-11-01';
+/** Planning Center requires a User-Agent that identifies the application. */
+export const PCO_USER_AGENT = 'PCO Playlist Sync (https://github.com/jmheist/pco-playlist-sync)';
 const MAX_RETRIES = 3;
 const DEFAULT_RETRY_SECONDS = 1;
 const MAX_RETRY_SECONDS = 60;
@@ -48,6 +57,16 @@ export class PcoAuthError extends PcoHttpError {
     this.name = 'PcoAuthError';
   }
 }
+/** Planning Center no longer serves PCO_API_VERSION. Updating the app fixes it; new credentials would not. */
+export class PcoVersionUnsupportedError extends PcoHttpError {
+  constructor(path: string) {
+    super(
+      `Planning Center no longer supports API version ${PCO_API_VERSION} (used for ${path}). Update PCO Playlist Sync to the newest release.`,
+      400,
+    );
+    this.name = 'PcoVersionUnsupportedError';
+  }
+}
 export class PcoRateLimitError extends PcoHttpError {
   constructor(path: string) {
     super(`Planning Center rate limit still exceeded after ${MAX_RETRIES} retries for ${path}`, 429);
@@ -79,6 +98,16 @@ export function createGuardedFetch(inner: typeof fetch): typeof fetch {
   };
 }
 
+/** True when a 400 body is Planning Center's unsupported_version_error. Never throws. */
+async function isUnsupportedVersion(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.json()) as { errors?: { code?: unknown }[] };
+    return Array.isArray(body.errors) && body.errors.some((e) => e?.code === 'unsupported_version_error');
+  } catch {
+    return false;
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function createPcoHttp(
@@ -105,7 +134,12 @@ export function createPcoHttp(
       try {
         res = await doFetch(url.toString(), {
           method: 'GET',
-          headers: { Authorization: authorization, Accept: 'application/json' },
+          headers: {
+            Authorization: authorization,
+            Accept: 'application/json',
+            'X-PCO-API-Version': PCO_API_VERSION,
+            'User-Agent': PCO_USER_AGENT,
+          },
         });
       } catch (e) {
         if (e instanceof PcoWriteRefusedError) throw e; // a guard trip must never look like an outage
@@ -117,6 +151,7 @@ export function createPcoHttp(
         continue;
       }
       if (res.status === 401 || res.status === 403) throw new PcoAuthError(res.status, label);
+      if (res.status === 400 && (await isUnsupportedVersion(res))) throw new PcoVersionUnsupportedError(label);
       if (!res.ok) throw new PcoHttpError(`Planning Center request failed (HTTP ${res.status}) for ${label}`, res.status);
       try {
         return (await res.json()) as JsonApiDoc<T>;

@@ -71,6 +71,7 @@ describe('setup flow', () => {
         connected: true,
         orgName: 'Riverside Example Church',
         needsReconnect: false,
+        versionUnsupported: false,
         tokenPageUrl: PCO_TOKEN_PAGE_URL,
       },
       spotify: {

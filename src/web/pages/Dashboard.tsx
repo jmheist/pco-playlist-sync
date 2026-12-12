@@ -132,10 +132,22 @@ function Banners({ mappings }: { mappings: Mapping[] }) {
       )}
       {conns.data?.pco.needsReconnect && (
         <div className="banner banner-error" role="alert">
-          <p>The saved Planning Center credentials no longer work, so playlists aren’t being updated.</p>
+          <p>
+            The saved Planning Center credentials no longer work, so playlists aren’t being updated. Enter a new token; your
+            playlists and their links to Planning Center stay as they are.
+          </p>
           <Link to="/setup" className="button primary">
             Reconnect Planning Center
           </Link>
+        </div>
+      )}
+      {conns.data?.pco.versionUnsupported && (
+        <div className="banner banner-error" role="alert">
+          <p>
+            Planning Center has retired the version of its API this release uses, so playlists aren’t being updated. Update
+            the app: in its folder, run <code>docker compose pull && docker compose up -d</code>. You don’t need a new
+            Planning Center token, and nothing needs to be set up again.
+          </p>
         </div>
       )}
       {reviewCount > 0 && (

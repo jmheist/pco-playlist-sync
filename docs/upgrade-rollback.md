@@ -112,6 +112,10 @@ It prints a temporary password for the owner and signs that account out everywhe
 
 Backups hold the database only. Your Planning Center and Spotify credentials are stored in it **encrypted**, and the key is the file `data/secret.key`. If you move to a new machine, copy `secret.key` along with the database. If the file is missing, the app creates a **new** key on the next start. The new key cannot open the old credentials. The app still starts and you can still sign in, but it treats Planning Center and Spotify as disconnected: the dashboard shows **Reconnect** banners, syncing stops, and the log says which stored credentials cannot be decrypted (names only, never values). To fix it, either put the original `secret.key` back and restart, or reconnect both in **Setup** (enter the Planning Center application ID and secret again, then the Spotify app details and sign in again); the app saves them with the new key. Never delete `secret.key` and never paste it anywhere.
 
+### Planning Center says the API version is retired
+
+If the dashboard says Planning Center has retired the version of its API this release uses, [upgrade](#upgrade) to the newest release. You don't need a new Planning Center token, and nothing has to be set up again. Syncing pauses until then and no playlist is changed. Rolling back below the release that moved to a newer Planning Center version brings the message back.
+
 ## Pin to avoid surprises
 
 If you do not want to move to new releases without looking, set `PPS_VERSION` to an exact version. Then upgrades happen only when you change the line.

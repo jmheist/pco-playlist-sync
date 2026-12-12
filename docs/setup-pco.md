@@ -10,7 +10,7 @@ PCO Playlist Sync reads your plans from Planning Center with a **Personal Access
 
 1. Sign in to Planning Center with the account you want the app to read as. That account must be able to see the service types you want to use.
 2. Open Planning Center's developer page: <https://api.planningcenteronline.com/oauth/applications>.
-3. Scroll to **Personal Access Tokens** and create a new token. Give it a name you will recognise, such as "Playlist Sync". Leave the **Versions** settings at their defaults. The app is built for the Services version **2018-11-01**, which is the default.
+3. Scroll to **Personal Access Tokens** and create a new token. Give it a name you will recognise, such as "Playlist Sync". The **Versions** settings on that form don't matter: the app asks for the Services API version it was built for (**2018-11-01**) on every request, which overrides them. Leaving them at their defaults is fine.
 4. Copy the **Application ID** and the **Secret**. Planning Center shows the secret only once, so keep the page open until you have pasted it into the app.
 
 ## Connect it in the app
@@ -19,7 +19,21 @@ PCO Playlist Sync reads your plans from Planning Center with a **Personal Access
 2. Choose **Test and save**. The app checks the token by reading your organization's name.
 3. If the test fails, check that you copied both values without spaces, then try again.
 
-If Planning Center ever rejects the token, the dashboard shows a banner with **Reconnect Planning Center**. It takes you back to this step to enter a new token. To stop the app from reading Planning Center, delete the token in Planning Center.
+## Replacing the token
+
+You can enter a new token at any time on the **Planning Center** step of Setup, for example if the old one was deleted or you want it under a different account. If Planning Center rejects the saved token, the dashboard shows a banner with **Reconnect Planning Center** that takes you there.
+
+Replacing the token is safe:
+
+- **Nothing has to be set up again.** Playlists are linked to service types and plans by their Planning Center IDs, which stay the same for any token from the same organization. Your playlists, plan choices, pins and song matches all carry on.
+- **The new token is checked first.** The app only saves it after Planning Center accepts it. If it fails, the old one stays in place.
+- **A token from a different Planning Center organization is refused** while any playlist is set up, because that organization has different IDs and the playlists would lose their plans. Create the token while signed in to the same organization. (With no playlists set up yet, switching organizations is allowed.)
+
+To stop the app from reading Planning Center, delete the token in Planning Center.
+
+## If Planning Center retires the API version
+
+Planning Center keeps old API versions working for years, but it can retire one. If it retires the version this release uses, syncing pauses and the dashboard says so. **The fix is to update the app**, not to make a new token: newer releases move to a newer version. Your playlists are left exactly as they were while syncing is paused, and syncing carries on by itself after the update. See [Upgrade](upgrade-rollback.md#upgrade).
 
 ## What the app reads
 
