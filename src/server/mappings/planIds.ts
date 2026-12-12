@@ -1,5 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import type { SkipInput } from '../../shared/planSkip.js';
+import type { Settings } from '../settings/settings.js';
 import { mappingSkip, type mappings } from '../db/schema.js';
 
 type MappingRow = typeof mappings.$inferSelect;
@@ -33,4 +35,14 @@ export function skipWordsOf(m: Pick<MappingRow, 'skipWordsJson'>): string[] {
 export function skippedPlanIdsOf(db: Db, mappingId: string): Set<string> {
   const rows = db.select({ planId: mappingSkip.planId }).from(mappingSkip).where(eq(mappingSkip.mappingId, mappingId)).all();
   return new Set(rows.map((r) => r.planId));
+}
+
+/** Everything that decides which of a playlist's plans are skipped, read fresh for each sync. */
+export function skipInputFor(ctx: { db: Db; settings: Settings }, m: MappingRow): SkipInput {
+  return {
+    skippedPlanIds: skippedPlanIdsOf(ctx.db, m.id),
+    playlistWords: skipWordsOf(m),
+    globalWords: ctx.settings.get('skipWords'),
+    pinnedPlanId: m.pinnedPlanId,
+  };
 }

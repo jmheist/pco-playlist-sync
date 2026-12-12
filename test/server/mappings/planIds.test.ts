@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mappingSkip, mappings, users } from '../../../src/server/db/schema.js';
+import { mappingSkip, mappings } from '../../../src/server/db/schema.js';
 import { planIdsOf, skipWordsOf, skippedPlanIdsOf } from '../../../src/server/mappings/planIds.js';
 import { makeTestDb } from '../../helpers/db.js';
 
@@ -44,6 +44,5 @@ describe('skippedPlanIdsOf', () => {
       .run();
     expect(skippedPlanIdsOf(db, 'm1')).toEqual(new Set(['a', 'b']));
     expect(skippedPlanIdsOf(db, 'none')).toEqual(new Set());
-    void users;
   });
 });

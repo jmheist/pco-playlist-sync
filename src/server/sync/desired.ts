@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { mappingPlanChoice, mappings } from '../db/schema.js';
 import { resolveSong, type ResolveCtx, type Resolved } from '../matching/resolve.js';
-import { planIdsOf } from '../mappings/planIds.js';
+import { planIdsOf, skipInputFor } from '../mappings/planIds.js';
+import { withoutSkipped } from '../../shared/planSkip.js';
 import type { PcoClient } from '../pco/client.js';
 import { PcoHttpError } from '../pco/http.js';
 import { decidePlansPlaylist, type PlanPlaylistDecision } from '../planning/planPlaylist.js';
@@ -120,10 +121,11 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   const st = requireServiceType(m);
   const now = ctx.now();
   const timeZone = ctx.settings.get('orgTimeZone');
-  const plans = await ctx.pco.listPlans(st, {
+  const listed = await ctx.pco.listPlans(st, {
     from: new Date(now.getTime() - DAY_MS),
     to: new Date(now.getTime() + SETLIST_AHEAD_MS),
   });
+  const plans = withoutSkipped(listed, skipInputFor(ctx, m));
   // The admin's duplicate choice is stored per local day; look up the day of the earliest upcoming plan.
   const earliest = plans
     .filter((p) => p.lastTimeEnd.getTime() > now.getTime())
@@ -141,7 +143,7 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
     now,
     timeZone,
     pinnedPlanId: m.pinnedPlanId,
-    chosenPlanIdForDuplicates: choice?.chosenPlanId ?? null,
+    chosenPlanIdForDuplicates: choice && plans.some((p) => p.id === choice.chosenPlanId) ? choice.chosenPlanId : null,
     currentPlanId: m.currentPlanId,
   });
   const byId = new Map(plans.map((p) => [p.id, p]));
@@ -210,7 +212,7 @@ async function songbook(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   const st = requireServiceType(m);
   const now = ctx.now();
   const plans = await ctx.pco.listPlans(st, songbookRange(now, m.windowWeeksBack, m.windowWeeksAhead));
-  const ordered = songbookPlans(plans, now, m.windowWeeksBack, m.windowWeeksAhead);
+  const ordered = withoutSkipped(songbookPlans(plans, now, m.windowWeeksBack, m.windowWeeksAhead), skipInputFor(ctx, m));
   const resolve = memoResolver(ctx);
   const byId = new Map<string, SpotifyTrack>();
   const perPlan: { planId: string; trackIds: (string | null)[] }[] = [];
