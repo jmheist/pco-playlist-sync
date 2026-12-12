@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { PCO_MOCK_BASE } from '../../mocks/pco.js';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { queryAudit } from '../../../src/server/audit/audit.js';
@@ -7,7 +9,7 @@ import { mappings, mappingSkip, syncRunItems } from '../../../src/server/db/sche
 import { buildRouteTestApp, connectPco, connectSpotify, setupOwner, useMockServers } from '../../helpers/app.js';
 import { planBuilders, ST } from '../../helpers/plans.js';
 
-const { pco, sp } = useMockServers();
+const { pco, sp, server } = useMockServers();
 const { addPlan, seedServiceType } = planBuilders(pco, sp);
 
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -119,6 +121,20 @@ describe('Plans playlists', () => {
       planId: 'p1',
       planTitle: 'Plan p1',
     });
+  });
+});
+
+describe('missingPlanCount', () => {
+  it('counts a deleted plan (404) but not one whose lookup failed (5xx)', async () => {
+    addPlan('p1', D1, ['1']);
+    addPlan('p2', D2, ['2']);
+    addPlan('p3', D3, ['3']);
+    const m = await make('plan', { planIds: ['p1', 'p2', 'p3'] });
+    pco.state.plans[ST] = pco.state.plans[ST]!.filter((p) => p.id !== 'p2'); // deleted: 404
+    server.use(http.get(`${PCO_MOCK_BASE}/services/v2/service_types/:stId/plans/p3`, () => HttpResponse.json({}, { status: 503 })));
+    const v = (await send('GET', `/api/mappings/${m.id}`)).json();
+    expect(v.plans.map((p: { id: string }) => p.id)).toEqual(['p1']);
+    expect(v.missingPlanCount).toBe(1);
   });
 });
 

@@ -90,10 +90,12 @@ async function pcoLookup<T>(fn: () => Promise<T>, code: string, message: string)
   }
 }
 
+type PlanLookup = { state: 'found'; plan: PlanSummary } | { state: 'missing' } | { state: 'unknown' };
+
 /** Per-request cache of live PCO names (service types once, plans once each). Failures give null. */
 function nameCache(pco: PcoClient | null) {
   let types: Promise<Map<string, string> | null> | null = null;
-  const plans = new Map<string, Promise<PlanSummary | null>>();
+  const plans = new Map<string, Promise<PlanLookup>>();
   return {
     async serviceType(id: string | null): Promise<string | null> {
       if (!pco || !id) return null;
@@ -103,18 +105,23 @@ function nameCache(pco: PcoClient | null) {
         .catch(() => null);
       return (await types)?.get(id) ?? null;
     },
-    planSummary(serviceTypeId: string | null, planId: string | null): Promise<PlanSummary | null> {
-      if (!pco || !serviceTypeId || !planId) return Promise.resolve(null);
+    /** found, gone from Planning Center (404), or unknown (any other failure, or not connected). */
+    planLookup(serviceTypeId: string | null, planId: string | null): Promise<PlanLookup> {
+      if (!pco || !serviceTypeId || !planId) return Promise.resolve({ state: 'unknown' });
       const key = `${serviceTypeId}/${planId}`;
       let p = plans.get(key);
       if (!p) {
-        p = pco.getPlan(serviceTypeId, planId).catch(() => null);
+        p = pco.getPlan(serviceTypeId, planId).then(
+          (plan): PlanLookup => ({ state: 'found', plan }),
+          (e: unknown): PlanLookup => ({ state: e instanceof PcoHttpError && e.status === 404 ? 'missing' : 'unknown' }),
+        );
         plans.set(key, p);
       }
       return p;
     },
     async plan(serviceTypeId: string | null, planId: string | null): Promise<string | null> {
-      return (await this.planSummary(serviceTypeId, planId))?.title ?? null;
+      const r = await this.planLookup(serviceTypeId, planId);
+      return r.state === 'found' ? r.plan.title : null;
     },
   };
 }
@@ -160,7 +167,10 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
   async function view(m: MappingRow, names: ReturnType<typeof nameCache>) {
     const ids = planIdsOf(m);
-    const found = (await Promise.all(ids.map((id) => names.planSummary(m.serviceTypeId, id)))).filter((p): p is PlanSummary => p !== null);
+    const lookups = await Promise.all(ids.map((id) => names.planLookup(m.serviceTypeId, id)));
+    const found = lookups.flatMap((l) => (l.state === 'found' ? [l.plan] : []));
+    // Only a plan Planning Center says is gone counts as missing; a failed lookup is unknown.
+    const missing = lookups.filter((l) => l.state === 'missing').length;
     const tz = s.settings.get('orgTimeZone');
     const live = s.pcoConnected();
     return {
@@ -175,7 +185,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       planIds: ids,
       // The plans Planning Center still has, in chosen order; ones it no longer has are counted, not listed.
       plans: found.map((p) => ({ id: p.id, title: p.title, date: localDay(p.firstTimeStart, tz) })),
-      missingPlanCount: live ? ids.length - found.length : 0,
+      missingPlanCount: live ? missing : 0,
       skipWords: skipWordsOf(m),
       skippedPlanIds: [...skippedPlanIdsOf(db, m.id)],
       spotifyPlaylistId: m.spotifyPlaylistId,
