@@ -1521,3 +1521,59 @@ button:disabled {
   align-items: center;
   gap: 0.5rem;
 }
+
+/* ---------- Settings → Appearance ---------- */
+.theme-cards {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.theme-card-active {
+  border-color: var(--kicker-ink);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.theme-preview {
+  display: flex;
+  height: 2.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+.theme-preview span {
+  flex: 1;
+}
+.theme-preview span:nth-child(2) {
+  flex: 0 0 0.6rem;
+}
+.theme-name {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.theme-meta {
+  margin: 0;
+  color: var(--muted);
+}
+.theme-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+.theme-tools + .note {
+  margin-top: 0.75rem;
+}
+.mode-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.75rem;
+}
+.mode-choice label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}

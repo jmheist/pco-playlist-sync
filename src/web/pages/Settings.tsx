@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { browser } from '../browser';
@@ -552,6 +552,13 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
+      <section className="panel" aria-labelledby="set-appearance">
+        <h2 id="set-appearance">Appearance</h2>
+        <p>Theme, logo, and light or dark.</p>
+        <p>
+          <Link to="/settings/appearance">Change the appearance</Link>
+        </p>
+      </section>
       <section className="panel" aria-labelledby="set-sync">
         <h2 id="set-sync">Sync and matching</h2>
         <GeneralSettings />

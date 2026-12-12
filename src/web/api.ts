@@ -312,6 +312,12 @@ function query(params: Record<string, string | number | undefined>): string {
 
 export const api = {
   theme: () => get<ThemeEntry>('/api/theme'),
+  themes: () => get<{ activeId: string; themes: ThemeEntry[] }>('/api/themes'),
+  activateTheme: (id: string) => request<ThemeEntry>('PUT', '/api/theme', { id }),
+  createTheme: (d: ThemeData) => request<ThemeEntry>('POST', '/api/themes', d),
+  updateTheme: (id: string, d: ThemeData) => request<ThemeEntry>('PUT', `/api/themes/${enc(id)}`, d),
+  deleteTheme: (id: string) => request<void>('DELETE', `/api/themes/${enc(id)}`),
+  importTheme: (file: unknown) => request<ThemeEntry>('POST', '/api/themes/import', file),
   health: () => get<{ status: string; version: string }>('/api/health'),
 
   // ---- auth / invites ----
@@ -444,6 +450,10 @@ const MESSAGES: Record<string, string> = {
   not_a_candidate: 'That plan isn’t one of the plans offered. Refresh the playlist and choose again.',
   restore_failed: 'The restore couldn’t start. Check the logs and try again.',
   track_not_found: 'That Spotify track wasn’t found.',
+  too_many_themes: 'You have 20 themes, the most allowed. Delete one to add another.',
+  invalid_theme_file: 'This file isn’t a theme this app can read. Choose a file exported from PCO Playlist Sync.',
+  builtin_theme_readonly: 'Built-in themes can’t be changed. Create a theme instead.',
+  unknown_theme: 'That theme no longer exists. Reload the page.',
   internal_error: 'Something went wrong on the server. Check the logs and try again.',
 };
 
