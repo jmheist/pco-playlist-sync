@@ -74,10 +74,63 @@ describe('Review', () => {
     const first = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
     await userEvent.click(within(first).getAllByRole('button', { name: 'Use this' })[0]!);
     await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
-    const suggestions = await screen.findByRole('list', { name: 'Spotify suggestions' });
-    await userEvent.click(within(suggestions).getByRole('button', { name: 'Use this' }));
-    expect(await screen.findByText('Matched to Alt take – Other')).toBeInTheDocument();
+    const open = rowOf('Great Is Thy Faithfulness');
+    await userEvent.click(within(open).getAllByRole('button', { name: 'Use this' })[1]!);
+    expect(await screen.findByText('Matched to Track c2 – Band')).toBeInTheDocument();
     expect(within(rowOf('Great Is Thy Faithfulness')).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+
+  it('keeps every chosen song collapsed when two saves overlap', async () => {
+    const items = twoSongs();
+    serverFor(items);
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      // The first song's save is slow (playlist syncs); the second finishes before it.
+      if (init?.method === 'POST' && String(init.body).includes('"s1"')) await new Promise((r) => setTimeout(r, 150));
+      return inner(input, init);
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' });
+    await userEvent.click(within(rowOf('Great Is Thy Faithfulness')).getAllByRole('button', { name: 'Use this' })[1]!);
+    await userEvent.click(within(rowOf('Way Maker')).getAllByRole('button', { name: 'Use this' })[0]!);
+    expect(await screen.findByText('Matched to Track c1 – Band')).toBeInTheDocument();
+    expect(await screen.findByText('Matched to Track c2 – Band', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getAllByText(/^Matched to/)).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Change' })).toHaveLength(2);
+  });
+
+  it('focuses the next song still in the list when the obvious one vanished from the server', async () => {
+    const items = [
+      reviewItem(),
+      reviewItem({ song: song({ songId: 's2', arrangementId: null, title: 'Way Maker' }) }),
+      reviewItem({ song: song({ songId: 's3', arrangementId: null, title: 'Oceans' }) }),
+    ];
+    serverFor(items, {
+      'POST /api/review/choose': () => {
+        items.splice(0, 2); // song 1 is saved and song 2 gets resolved elsewhere
+        return { songId: 's1', arrangementId: 'a1', trackId: 'c1', syncs: [] };
+      },
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Way Maker' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Oceans' })).toHaveFocus());
+  });
+
+  it('Change focuses the open row, and Cancel restores the collapsed row with focus on Change', async () => {
+    serverFor(twoSongs());
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const open = rowOf('Great Is Thy Faithfulness');
+    await waitFor(() => expect(within(open).getByRole('heading', { level: 2 })).toHaveFocus());
+    // The full row is back: details, reason and the original candidates.
+    expect(within(open).getByText('Thomas Chisholm')).toBeInTheDocument();
+    expect(within(open).getAllByRole('button', { name: 'Use this' })).toHaveLength(2);
+    await userEvent.click(within(open).getByRole('button', { name: 'Cancel' }));
+    const change = await screen.findByRole('button', { name: 'Change' });
+    await waitFor(() => expect(change).toHaveFocus());
+    expect(screen.getByText('Matched to Track c1 – Band')).toBeInTheDocument();
   });
 
   it('a failed save does not collapse the song', async () => {

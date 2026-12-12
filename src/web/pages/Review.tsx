@@ -26,6 +26,8 @@ interface CollapsedSong {
   key: Key;
   title: string;
   track: SpotifyTrack;
+  /** The review item as first shown, so "Change" brings back the full row without a fetch. */
+  item: ReviewItem;
 }
 
 /** Router state a "Change match" link may carry: the song's PCO title and author for the heading. */
@@ -173,7 +175,7 @@ function SearchBox({ songKey, onUse, busy }: { songKey: Key; onUse: (t: SpotifyT
   );
 }
 
-function ReviewRow({ item, onSaved }: { item: ReviewItem; onSaved: (msg: string, track: SpotifyTrack) => void }) {
+function ReviewRow({ item, onSaved, onCancel }: { item: ReviewItem; onSaved: (msg: string, track: SpotifyTrack) => void; onCancel?: () => void }) {
   const choose = useChoose(onSaved);
   const use = (t: SpotifyTrack) => choose.mutate({ key: item, track: t });
   return (
@@ -195,6 +197,13 @@ function ReviewRow({ item, onSaved }: { item: ReviewItem; onSaved: (msg: string,
           </p>
         )}
         <SearchBox songKey={item} onUse={use} busy={choose.isPending} />
+        {onCancel && (
+          <p>
+            <button type="button" className="secondary" onClick={onCancel}>
+              Cancel
+            </button>
+          </p>
+        )}
       </div>
     </article>
   );
@@ -205,13 +214,10 @@ function FocusedSong({
   songKey,
   items,
   onSaved,
-  title,
 }: {
   songKey: Key;
   items: ReviewItem[];
   onSaved: (msg: string, track: SpotifyTrack) => void;
-  /** Overrides the heading when the router state has none (a collapsed row being changed). */
-  title?: string;
 }) {
   const location = useLocation();
   const state = (location.state ?? {}) as FocusState;
@@ -233,7 +239,7 @@ function FocusedSong({
     <article className="review-item" data-song-key={keyId(songKey)}>
       <div className="review-song">
         <h2 className="review-title" tabIndex={-1}>
-          {title ?? state.title ?? 'This song'}
+          {state.title ?? 'This song'}
         </h2>
         {state.author && <p className="muted">{state.author}</p>}
         <p className="muted small">Choose another Spotify track. The choice is saved for this arrangement and every playlist using it re-syncs.</p>
@@ -270,47 +276,71 @@ function CollapsedRow({ entry, onChange }: { entry: CollapsedSong; onChange: () 
       <p className="review-matched">
         Matched to {entry.track.name} – {entry.track.artists[0] ?? 'Unknown artist'}
       </p>
-      <button type="button" className="secondary" onClick={onChange}>
+      <button type="button" className="secondary" data-change onClick={onChange}>
         Change
       </button>
     </article>
   );
 }
 
-function moveFocusTo(el: HTMLElement | null | undefined) {
+function moveFocusTo(el: HTMLElement | null | undefined, scroll = true) {
   if (!el) return;
   el.focus({ preventScroll: true });
-  if (typeof el.scrollIntoView !== 'function') return;
+  if (!scroll || typeof el.scrollIntoView !== 'function') return;
   const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   (el.closest('article') ?? el).scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
 }
+
+type FocusReq =
+  | { id: number; kind: 'next'; from: string }
+  | { id: number; kind: 'heading' | 'change'; key: string };
 
 /** The list view: songs in the order first seen, so a matched one collapses in place instead of vanishing. */
 function ReviewList({ items, onSaved, statusRef }: { items: ReviewItem[]; onSaved: (msg: string) => void; statusRef: React.RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState<CollapsedSong[]>([]);
   const [expanded, setExpanded] = useState<string[]>([]);
-  const [focusReq, setFocusReq] = useState<{ id: number; target: string | null } | null>(null);
-  const order = useRef<Key[]>([]);
+  const [focusReq, setFocusReq] = useState<FocusReq | null>(null);
+  const [order, setOrder] = useState<Key[]>(() => items.map((i) => ({ songId: i.songId, arrangementId: i.arrangementId })));
   const root = useRef<HTMLDivElement>(null);
-  for (const i of items) if (!order.current.some((k) => sameKey(k, i))) order.current.push({ songId: i.songId, arrangementId: i.arrangementId });
+  const runs = useRef(0);
+  const fresh = items.filter((i) => !order.some((k) => sameKey(k, i)));
+  if (fresh.length > 0) setOrder([...order, ...fresh.map((i) => ({ songId: i.songId, arrangementId: i.arrangementId }))]);
 
+  const article = (id: string) => [...(root.current?.querySelectorAll<HTMLElement>('[data-song-key]') ?? [])].find((a) => a.dataset.songKey === id);
+
+  // Focus the next song still waiting for a choice (falling back to the status message). Runs for the request and once
+  // more when the server list refreshes, in case the chosen target vanished and focus fell to the page.
   useEffect(() => {
     if (!focusReq) return;
-    if (focusReq.target === null) moveFocusTo(statusRef.current);
-    else {
-      const article = [...(root.current?.querySelectorAll<HTMLElement>('[data-song-key]') ?? [])].find((a) => a.dataset.songKey === focusReq.target);
-      moveFocusTo(article?.querySelector<HTMLElement>('h2'));
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (runs.current >= 2 || (runs.current === 1 && !lost)) return;
+    runs.current += 1;
+    if (focusReq.kind === 'next') {
+      const at = order.findIndex((k) => keyId(k) === focusReq.from);
+      const target = order
+        .slice(at + 1)
+        .map((k) => article(keyId(k)))
+        .find((a) => a && !a.classList.contains('is-collapsed'));
+      const heading = target?.querySelector<HTMLElement>('h2');
+      if (heading) moveFocusTo(heading);
+      else moveFocusTo(statusRef.current ?? article(focusReq.from)?.querySelector<HTMLElement>('h2'));
+    } else {
+      const el = article(focusReq.key);
+      moveFocusTo(focusReq.kind === 'heading' ? el?.querySelector<HTMLElement>('h2') : el?.querySelector<HTMLElement>('[data-change]'), false);
     }
-  }, [focusReq, statusRef]);
+  }, [focusReq, items, order, statusRef]);
 
-  const matched = (key: Key, title: string, msg: string, track: SpotifyTrack) => {
-    const done = [...collapsed.filter((c) => !sameKey(c.key, key)), { key, title, track }];
-    setCollapsed(done);
-    setExpanded((e) => e.filter((id) => id !== keyId(key)));
+  const request = (r: DistributiveOmit<FocusReq, 'id'>) => {
+    runs.current = 0;
+    setFocusReq((p) => ({ ...r, id: (p?.id ?? 0) + 1 }) as FocusReq);
+  };
+
+  const matched = (item: ReviewItem, msg: string, track: SpotifyTrack) => {
+    const entry: CollapsedSong = { key: { songId: item.songId, arrangementId: item.arrangementId }, title: item.song.title, track, item };
+    setCollapsed((c) => [...c.filter((x) => !sameKey(x.key, entry.key)), entry]);
+    setExpanded((e) => e.filter((id) => id !== keyId(entry.key)));
     onSaved(msg);
-    const at = order.current.findIndex((k) => sameKey(k, key));
-    const next = order.current.slice(at + 1).find((k) => !done.some((c) => sameKey(c.key, k)));
-    setFocusReq({ id: (focusReq?.id ?? 0) + 1, target: next ? keyId(next) : null });
+    request({ kind: 'next', from: keyId(entry.key) });
   };
 
   const ids = new Set(items.map(keyId));
@@ -318,19 +348,42 @@ function ReviewList({ items, onSaved, statusRef }: { items: ReviewItem[]; onSave
     <div ref={root}>
       {items.length === 0 && collapsed.length === 0 && <p className="empty">Nothing needs review. Every song has a confident match.</p>}
       {items.length === 0 && collapsed.length > 0 && <p className="empty">All done. Every song has a match.</p>}
-      {order.current.map((key) => {
+      {order.map((key) => {
         const id = keyId(key);
         const done = collapsed.find((c) => sameKey(c.key, key));
         if (done && expanded.includes(id)) {
-          return <FocusedSong key={`${id}:open`} songKey={key} items={[]} title={done.title} onSaved={(msg, track) => matched(key, done.title, msg, track)} />;
+          return (
+            <ReviewRow
+              key={`${id}:open`}
+              item={done.item}
+              onSaved={(msg, track) => matched(done.item, msg, track)}
+              onCancel={() => {
+                setExpanded((e) => e.filter((x) => x !== id));
+                request({ kind: 'change', key: id });
+              }}
+            />
+          );
         }
-        if (done) return <CollapsedRow key={id} entry={done} onChange={() => setExpanded((e) => [...e, id])} />;
+        if (done) {
+          return (
+            <CollapsedRow
+              key={id}
+              entry={done}
+              onChange={() => {
+                setExpanded((e) => [...e, id]);
+                request({ kind: 'heading', key: id });
+              }}
+            />
+          );
+        }
         const item = ids.has(id) ? items.find((i) => keyId(i) === id) : undefined;
-        return item ? <ReviewRow key={id} item={item} onSaved={(msg, track) => matched(key, item.song.title, msg, track)} /> : null;
+        return item ? <ReviewRow key={id} item={item} onSaved={(msg, track) => matched(item, msg, track)} /> : null;
       })}
     </div>
   );
 }
+
+type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 
 export function Review() {
   const [params] = useSearchParams();
