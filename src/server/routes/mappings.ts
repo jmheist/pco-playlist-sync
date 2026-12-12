@@ -8,7 +8,8 @@ import { PcoHttpError } from '../pco/http.js';
 import { localDay } from '../planning/setlist.js';
 import { SpotifyApiError } from '../spotify/client.js';
 import { syncMapping, type MappingResult } from '../sync/runner.js';
-import type { PlanRef, PlaylistType, SyncedSong } from '../../shared/types.js';
+import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
+import { hasPlaceholders, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
 import { pcoId, spotifyId } from './connections.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
@@ -54,6 +55,12 @@ const patchSchema = z
 const idParams = z.object({ id: z.string().min(1).max(64) });
 const pinSchema = z.object({ planId: pcoId.nullable() });
 const chooseSchema = z.object({ planId: pcoId });
+
+/** Refuses a name with unknown placeholders, or any placeholder on a songbook (same rules and words as the form). */
+function checkName(name: string, type: PlaylistType): void {
+  const problem = nameProblem(name, type);
+  if (problem) throw new ApiError(400, problem.code, problem.message, { placeholder: problem.placeholder });
+}
 
 /** Wraps PCO 404s for IDs the caller supplied as a 400. */
 async function pcoLookup<T>(fn: () => Promise<T>, code: string, message: string): Promise<T> {
@@ -133,6 +140,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       id: m.id,
       type: m.type,
       name: m.name,
+      nameTemplate: m.nameTemplate,
       serviceTypeId: m.serviceTypeId,
       serviceTypeName: await names.serviceType(m.serviceTypeId),
       planId: m.planId,
@@ -157,6 +165,38 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
   }
 
   const liveNames = () => nameCache(s.pcoConnected() ? s.pco() : null);
+
+  const namePlan = (p: PlanSummary) => ({ title: p.title, date: localDay(p.firstTimeStart, s.settings.get('orgTimeZone')) });
+
+  /** The next plan of a service type that hasn't ended: what a new setlist will most likely follow. */
+  async function nextPlan(serviceTypeId: string): Promise<PlanSummary | null> {
+    const now = s.now();
+    const plans = await s.pco().listPlans(serviceTypeId, { from: new Date(now.getTime() - 86_400_000), to: new Date(now.getTime() + 90 * 86_400_000) });
+    return plans.filter((p) => p.lastTimeEnd.getTime() > now.getTime()).sort((a, b) => a.firstTimeStart.getTime() - b.firstTimeStart.getTime())[0] ?? null;
+  }
+
+  /**
+   * The name to give Spotify now for a template. The next sync corrects it if the plan it follows turns out different;
+   * with no plan to fill it from, the template's plain words (or the fallback) are used until there is one.
+   */
+  async function renderNow(template: string, plan: PlanSummary | null, fallback: string): Promise<string> {
+    if (plan) return renderName(template, namePlan(plan));
+    return stripPlaceholders(template) || fallback;
+  }
+
+  /** The plan a mapping's name follows right now, if Planning Center can tell us. */
+  async function currentNamePlan(m: MappingRow): Promise<PlanSummary | null> {
+    if (!m.serviceTypeId || m.type === 'songbook') return null;
+    const st = m.serviceTypeId;
+    const id = m.type === 'plan' ? m.planId : m.currentPlanId;
+    try {
+      if (id) return await s.pco().getPlan(st, id);
+      return m.type === 'setlist' ? await nextPlan(st) : null;
+    } catch (e) {
+      if (e instanceof PcoHttpError) return null;
+      throw e;
+    }
+  }
 
   /** Syncs one mapping now. Sync failures (Spotify down, etc.) come back as an error result, never as a failed request. */
   async function syncNow(id: string, actor: Actor): Promise<MappingResult> {
@@ -259,25 +299,35 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
 
   app.post('/api/mappings', { preHandler: requireUser }, async (req, reply) => {
     const b = createSchema.parse(req.body);
+    const requestedName = 'create' in b.playlist ? b.playlist.create.name : undefined;
+    if (requestedName !== undefined) checkName(requestedName, b.type);
     const pco = s.pco();
     const types = await pco.listServiceTypes();
     const st = types.find((t) => t.id === b.serviceTypeId);
     if (!st) throw new ApiError(400, 'unknown_service_type', 'That service type was not found in Planning Center');
 
     let defaultName: string;
+    let plan: PlanSummary | null = null;
     if (b.type === 'plan') {
-      const plan = await pcoLookup(() => pco.getPlan(st.id, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
+      plan = await pcoLookup(() => pco.getPlan(st.id, b.planId!), 'unknown_plan', 'That plan was not found in Planning Center');
       defaultName = plan.title ?? `${st.name} – ${localDay(plan.firstTimeStart, s.settings.get('orgTimeZone'))}`;
     } else {
       defaultName = `${st.name} – ${b.type === 'setlist' ? 'Setlist' : 'Songbook'}`;
     }
 
-    const playlist = await resolvePlaylist(b.playlist, b.confirmReplace, defaultName, null);
+    const nameTemplate = requestedName !== undefined && hasPlaceholders(requestedName) ? requestedName : null;
+    let choice = b.playlist;
+    if (nameTemplate !== null && 'create' in choice) {
+      if (b.type === 'setlist') plan = await nextPlan(st.id);
+      choice = { create: { ...choice.create, name: await renderNow(nameTemplate, plan, defaultName) } };
+    }
+    const playlist = await resolvePlaylist(choice, b.confirmReplace, defaultName, null);
     const now = s.now();
     const row = {
       id: crypto.randomUUID(),
       type: b.type as PlaylistType,
       name: playlist.name,
+      nameTemplate,
       serviceTypeId: st.id,
       planId: b.type === 'plan' ? b.planId! : null,
       spotifyPlaylistId: playlist.id,
@@ -296,6 +346,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       after: {
         type: row.type,
         name: row.name,
+        nameTemplate: row.nameTemplate,
         serviceTypeId: row.serviceTypeId,
         planId: row.planId,
         spotifyPlaylistId: row.spotifyPlaylistId,
@@ -315,10 +366,19 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     const m = getRow(id);
     const changes: Partial<typeof mappings.$inferInsert> = {};
 
+    // A name with placeholders becomes the template; the playlist gets it filled from the plan it follows now.
+    let wantedName: string | undefined;
+    if (b.name !== undefined) {
+      checkName(b.name, m.type);
+      const template = hasPlaceholders(b.name) ? b.name : null;
+      if (template !== m.nameTemplate) changes.nameTemplate = template;
+      wantedName = template === null ? b.name : await renderNow(template, await currentNamePlan(m), m.name);
+    }
+
     let playlistId = m.spotifyPlaylistId;
     if (b.playlist && !('existingId' in b.playlist && b.playlist.existingId === m.spotifyPlaylistId)) {
       // Swap: the old Spotify playlist is left untouched.
-      const p = await resolvePlaylist(b.playlist, b.confirmReplace, b.name ?? m.name, m.id);
+      const p = await resolvePlaylist(b.playlist, b.confirmReplace, wantedName ?? m.name, m.id);
       if (p.id !== m.spotifyPlaylistId) {
         playlistId = p.id;
         changes.spotifyPlaylistId = p.id;
@@ -329,7 +389,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     }
 
     const details: { name?: string; public?: boolean } = {};
-    if (b.name !== undefined && b.name !== (changes.name ?? m.name)) details.name = b.name;
+    if (wantedName !== undefined && wantedName !== (changes.name ?? m.name)) details.name = wantedName;
     if (b.public !== undefined && b.public !== (changes.isPublic ?? m.isPublic)) details.public = b.public;
     if (Object.keys(details).length) {
       try {

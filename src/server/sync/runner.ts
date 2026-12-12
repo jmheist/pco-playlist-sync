@@ -4,6 +4,7 @@ import { mappings, syncRunItems, syncRuns } from '../db/schema.js';
 import { PcoAuthError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { SpotifyAuthBrokenError } from '../spotify/auth.js';
 import type { AttentionReason, MappingState, SyncedSong } from '../../shared/types.js';
+import { renderName } from '../../shared/playlistName.js';
 import { applyPlaylist, PlaylistMissingError } from './apply.js';
 import { desiredForMapping, type MappingRow, type SyncCtx } from './desired.js';
 
@@ -142,8 +143,26 @@ async function runOne(
     if (d.decision.kind === 'use' && d.decision.releasePin) releasePin(ctx, m);
 
     const applied = await applyPlaylist(ctx.spotify, m.spotifyPlaylistId, d.tracks);
-    const result = applied.changed ? 'updated' : 'unchanged';
+    // A name template follows the plan these tracks came from. Spotify is only told when the name actually changes.
+    let name = m.name;
+    if (m.nameTemplate && d.plan?.date) {
+      const wanted = renderName(m.nameTemplate, d.plan);
+      if (wanted !== m.name) {
+        await ctx.spotify.updatePlaylistDetails(m.spotifyPlaylistId, { name: wanted });
+        name = wanted;
+        audit(ctx.db, {
+          actor,
+          action: 'playlist.renamed',
+          targetType: 'mapping',
+          targetId: m.id,
+          before: { name: m.name },
+          after: { name: wanted, planId: d.plan.id, nameTemplate: m.nameTemplate },
+        });
+      }
+    }
+    const result = applied.changed || name !== m.name ? 'updated' : 'unchanged';
     setMapping(ctx, m.id, {
+      name,
       state: 'ok',
       attentionReason: null,
       ...NO_PLANS,
@@ -161,7 +180,7 @@ async function runOne(
         after: { playlistId: m.spotifyPlaylistId, planIds: d.planIds, added: applied.added, removed: applied.removed },
       });
     }
-    return { result: { ...base, result, state: 'ok', attentionReason: null, added: applied.added, removed: applied.removed } };
+    return { result: { ...base, name, result, state: 'ok', attentionReason: null, added: applied.added, removed: applied.removed } };
   } catch (e) {
     const fatal: Fatal | undefined =
       e instanceof SpotifyAuthBrokenError

@@ -58,6 +58,8 @@ export interface Mapping {
   id: string;
   type: PlaylistType;
   name: string;
+  /** The name as typed, with {plan-title}/{plan-date} placeholders; null for a plain name. */
+  nameTemplate: string | null;
   serviceTypeId: string | null;
   serviceTypeName: string | null;
   planId: string | null;
