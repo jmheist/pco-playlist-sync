@@ -22,6 +22,14 @@ A setlist or Plans playlist's name can include `{plan-title}` and `{plan-date}` 
 
 Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
 
+### Checking songs
+
+The matcher uses the song's title, author and arrangement name (and the artist of an attached video) to find the right Spotify track. **Needs review** lists the songs it is unsure about, with the best candidates. Once you choose one, the song folds down to one line ("Matched to ..."), with **Change** to pick again and **Cancel** to fold it back. If you already chose a version for another arrangement of the same song, it is suggested as a candidate.
+
+### Logs
+
+**Logs** has two tabs: **Sync runs**, what each sync did, and **Audit log**, who changed what in the app (playlists, users, settings, themes). The address `/logs?tab=audit` opens the audit log directly.
+
 ## Our promises
 
 - **Planning Center is read-only.** The app only reads from Planning Center. It never creates, changes or deletes anything there. This is built into the code and checked by tests.
@@ -89,10 +97,15 @@ It creates a small Debian container, installs Docker in it and starts the app. I
 - [Set up Spotify](docs/setup-spotify.md)
 - [Install on a Mac](docs/install-mac.md)
 - [Install on Proxmox or Linux](docs/install-proxmox.md)
+- [Themes](docs/themes.md)
 - [Upgrade, roll back and recover](docs/upgrade-rollback.md)
 - [Companion and scripting API](docs/companion-api.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
+
+## Themes
+
+Choose the look of the app, including the sign-in page: **Default**, **Cornerstone Worship**, or your own colours, fonts and logo. Everyone can pick light or dark for themselves. See [Themes](docs/themes.md).
 
 ## Settings you can change
 
