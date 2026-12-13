@@ -7,7 +7,7 @@ A theme sets the colours, fonts, corner style and logo of the whole app, includi
 ## Choose a theme
 
 1. Sign in and open **Settings**, then the **Appearance** tab and **Change the appearance**.
-2. Under **Theme**, find the one you want and choose **Use this theme**. It changes for everyone right away. The one in use says "in use".
+2. Under **Theme**, find the one you want and choose **Use this theme**. It changes for everyone right away. The one in use says "In use".
 
 ## Light or dark
 

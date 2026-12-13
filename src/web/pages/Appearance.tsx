@@ -97,11 +97,13 @@ export function Appearance() {
         <ul className="theme-cards">
           {list.map((t) => {
             const inUse = t.id === activeId;
+            // Built-in themes carry no label; your own say "Yours".
+            const meta = [t.builtIn ? null : 'Yours', inUse ? 'in use' : null].filter(Boolean).join(' · ');
             return (
               <li key={t.id} aria-current={inUse ? 'true' : undefined} className={inUse ? 'card theme-card theme-card-active' : 'card theme-card'}>
                 <Preview entry={t} />
                 <h3 className="theme-name">{t.theme.name}</h3>
-                <p className="theme-meta">{`${t.builtIn ? 'Built in' : 'Yours'}${inUse ? ' · in use' : ''}`}</p>
+                {meta && <p className="theme-meta">{meta.charAt(0).toUpperCase() + meta.slice(1)}</p>}
                 <div className="card-actions">
                   {!inUse && (
                     <button type="button" className="primary" disabled={busy} onClick={() => activate.mutate(t.id)}>
