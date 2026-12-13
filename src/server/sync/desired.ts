@@ -29,6 +29,8 @@ export type Desired =
       songs: SyncedSong[];
       /** Setlists and plan playlists: the one plan the tracks come from (fills the name's placeholders). */
       plan?: PlanRef;
+      /** Plans playlists with 2 or more plans: the local day of the last found plan (the end of the name's date range). */
+      planEndDate?: string;
       /** Plans playlists: how many of the chosen plans no longer exist in Planning Center. */
       missingPlanCount?: number;
     }
@@ -205,7 +207,8 @@ async function planPlaylist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
     allTracks.push(...present(r.tracks));
   }
   if (allTracks.length === 0) return waitForTracks(ref, allSongs, false);
-  return { decision, planIds, tracks: allTracks, songs: allSongs, plan: ref, ...(missingPlanCount ? { missingPlanCount } : {}) };
+  const planEndDate = plans.length >= 2 ? planRef(plans[plans.length - 1]!, ctx.settings.get('orgTimeZone')).date : undefined;
+  return { decision, planIds, tracks: allTracks, songs: allSongs, plan: ref, ...(planEndDate ? { planEndDate } : {}), ...(missingPlanCount ? { missingPlanCount } : {}) };
 }
 
 async function songbook(ctx: SyncCtx, m: MappingRow): Promise<Desired> {

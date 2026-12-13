@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
+import { PageHeader } from '../components/PageHeader';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
+import { Tabs } from '../components/Tabs';
 import { SkipWordsField } from '../components/SkipWordsField';
 import { PasswordFields, passwordProblem } from '../components/PasswordFields';
 import { formatDate, formatDateTime, httpUrl } from '../format';
@@ -204,9 +206,23 @@ function ApiKeys() {
   };
   return (
     <>
-      <p className="muted">
-        Keys let Bitfocus Companion or a script check status and refresh playlists without signing in. Each key can do only that.
-      </p>
+      <div className="muted">
+        <p>
+          An API key lets a Stream Deck (through Bitfocus Companion) or a script work the app without signing in. With a
+          key it can:
+        </p>
+        <ul>
+          <li>see whether each playlist is up to date</li>
+          <li>refresh one playlist, or all of them</li>
+        </ul>
+        <p>
+          A key can’t change settings, users or playlists, and it can’t see the logs. Give each device its own key, so
+          you can revoke one without affecting the others.{' '}
+          <a href="https://github.com/jmheist/pco-playlist-sync/blob/dev/docs/companion-api.md" target="_blank" rel="noreferrer">
+            How to use a key
+          </a>
+        </p>
+      </div>
       {created && (
         <div className="reveal" role="status">
           <p>
@@ -531,32 +547,72 @@ function useFocusSkipWords() {
   }, [loaded, hash]);
 }
 
+const TABS = [
+  { key: 'sync', label: 'Sync and matching' },
+  { key: 'appearance', label: 'Appearance' },
+  { key: 'keys', label: 'API keys' },
+  { key: 'password', label: 'Password' },
+  { key: 'backups', label: 'Backups' },
+  { key: 'version', label: 'Version' },
+];
+
 export function Settings() {
   useFocusSkipWords();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   return (
     <>
-      <h1>Settings</h1>
-      <section className="panel" aria-labelledby="set-sync">
-        <h2 id="set-sync">Sync and matching</h2>
-        <GeneralSettings />
-      </section>
-      <section className="panel" aria-labelledby="set-keys">
-        <h2 id="set-keys">API keys</h2>
-        <ApiKeys />
-      </section>
-      <section className="panel" aria-labelledby="set-password">
-        <h2 id="set-password">Change password</h2>
-        <ChangePassword />
-      </section>
-      <section className="panel" aria-labelledby="set-backups">
-        <h2 id="set-backups">Backups</h2>
-        <Backups isOwner={me.data?.role === 'owner'} />
-      </section>
-      <section className="panel" aria-labelledby="set-version">
-        <h2 id="set-version">Version and updates</h2>
-        <Version />
-      </section>
+      <PageHeader kicker="Admin" title="Settings" />
+      <Tabs label="Settings" tabs={TABS} keepMounted>
+        {(current) => {
+          switch (current) {
+            case 'appearance':
+              return (
+                <>
+                  <h2>Appearance</h2>
+                  <p>Theme, logo, and light or dark.</p>
+                  <p>
+                    <Link to="/settings/appearance">Change the appearance</Link>
+                  </p>
+                </>
+              );
+            case 'keys':
+              return (
+                <>
+                  <h2>API keys</h2>
+                  <ApiKeys />
+                </>
+              );
+            case 'password':
+              return (
+                <>
+                  <h2>Change password</h2>
+                  <ChangePassword />
+                </>
+              );
+            case 'backups':
+              return (
+                <>
+                  <h2>Backups</h2>
+                  <Backups isOwner={me.data?.role === 'owner'} />
+                </>
+              );
+            case 'version':
+              return (
+                <>
+                  <h2>Version and updates</h2>
+                  <Version />
+                </>
+              );
+            default:
+              return (
+                <>
+                  <h2>Sync and matching</h2>
+                  <GeneralSettings />
+                </>
+              );
+          }
+        }}
+      </Tabs>
     </>
   );
 }

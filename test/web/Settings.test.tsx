@@ -5,6 +5,12 @@ import { browser } from '../../src/web/browser';
 import { restartPolling, Settings } from '../../src/web/pages/Settings';
 import { admin, owner } from './fixtures';
 import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
+import { useLocation } from 'react-router';
+
+function Loc() {
+  const l = useLocation();
+  return <p data-testid="loc">{l.pathname + l.search + l.hash}</p>;
+}
 
 const settings = {
   syncIntervalMinutes: 60,
@@ -83,7 +89,7 @@ describe('Settings: change password', () => {
 
   it('sends the current and new password, then confirms and clears the form', async () => {
     const calls = base({ 'POST /api/auth/password': { __status: 204, body: undefined } });
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
     const form = await fill('old password here', 'a brand new passphrase');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/auth/password')).toBe(true));
@@ -97,7 +103,7 @@ describe('Settings: change password', () => {
 
   it('does not send a new password that is too short or does not match', async () => {
     const calls = base();
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
     const form = await fill('old password here', 'a brand new passphrase', 'something else entirely');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(/don’t match/);
@@ -106,7 +112,7 @@ describe('Settings: change password', () => {
 
   it('shows a friendly error for a wrong current password', async () => {
     base({ 'POST /api/auth/password': { __status: 403, body: { code: 'wrong_password', error: 'The current password is incorrect' } } });
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
     const form = await fill('not it at all', 'a brand new passphrase');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(/current password is incorrect/i);
@@ -154,7 +160,7 @@ describe('Settings', () => {
         return reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY });
       },
     });
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
     await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(KEY)).toBeInTheDocument();
@@ -167,9 +173,21 @@ describe('Settings', () => {
     expect(row.textContent).not.toContain(KEY);
   });
 
+  it('keeps a new API key (and its secret) when you switch tabs and come back', async () => {
+    base({ 'POST /api/api-keys': () => reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY }) });
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText(KEY)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
+    expect(screen.queryByText(KEY)).not.toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'API keys' }));
+    expect(screen.getByText(KEY)).toBeVisible();
+  });
+
   it('hides restore from admins', async () => {
     base({}, admin);
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
     expect(await screen.findByText('app-2026-12-08.db')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument();
   });
@@ -181,7 +199,7 @@ describe('Settings', () => {
       'POST /api/backups/app-2026-12-08.db/restore': reply(202, { restoring: 'app-2026-12-08.db', restarting: true }),
       'GET /api/health': () => (++healthCalls < 3 ? reply(503, { code: 'restarting', error: 'x' }) : { status: 'ok', version: '1.2.0' }),
     });
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
     await userEvent.click(await screen.findByRole('button', { name: /Restore app-2026-12-08.db/ }));
     const go = screen.getByRole('button', { name: 'Restore this backup' });
     expect(go).toBeDisabled();
@@ -197,10 +215,116 @@ describe('Settings', () => {
     base({
       'GET /api/updates': { current: '1.2.0', channel: 'stable', update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } },
     });
-    renderWithProviders(<Settings />, { route: '/settings' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=version' });
     expect(await screen.findByText(/1\.3\.0 is available/)).toBeInTheDocument();
-    const section = screen.getByRole('region', { name: 'Version and updates' });
+    const section = screen.getByRole('tabpanel');
+    expect(within(section).getByRole('heading', { name: 'Version and updates' })).toBeInTheDocument();
     expect(within(section).getByText('1.2.0')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Release notes/ })).toHaveAttribute('href', 'https://github.com/x/y/releases/tag/v1.3.0');
+  });
+});
+
+describe('Settings: tabs', () => {
+  const names = ['Sync and matching', 'Appearance', 'API keys', 'Password', 'Backups', 'Version'];
+
+  it('lists the tabs in order, opens Sync and matching, and renders only that panel', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings' });
+    expect(screen.getByRole('tablist', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(names);
+    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Skip plans in every playlist whose title contains')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('tabindex', '0');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Sync and matching']);
+    expect(screen.queryByRole('heading', { name: 'API keys' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every panel with its own id; inactive ones are hidden and each tab controls its own', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+    expect(panels).toHaveLength(6);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
+    for (const tab of screen.getAllByRole('tab')) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(panel.hidden).toBe(tab.getAttribute('aria-selected') !== 'true');
+    }
+    await screen.findByLabelText('Key name');
+  });
+
+  it('scrolls the selected tab into view when it first appears', () => {
+    base();
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    try {
+      renderWithProviders(<Settings />, { route: '/settings?tab=version' });
+      expect(spy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+      expect(spy.mock.contexts[0]).toBe(screen.getByRole('tab', { name: 'Version' }));
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
+  it('opens the tab named in the address', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    expect(screen.getByRole('tab', { name: 'API keys' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Key name')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Skip plans in every playlist whose title contains')).not.toBeInTheDocument();
+  });
+
+  it('shows the Appearance panel with its link', () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=appearance' });
+    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change the appearance' })).toHaveAttribute('href', '/settings/appearance');
+  });
+
+  it('falls back to Sync and matching for an unknown tab', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=nope' });
+    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByLabelText('Skip plans in every playlist whose title contains')).toBeInTheDocument();
+  });
+
+  it('moves between tabs with the arrow keys, Home and End', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings' });
+    screen.getByRole('tab', { name: 'Sync and matching' }).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Version' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: 'Version' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Home}');
+    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveFocus();
+  });
+
+  it('puts the tab in the address and leaves none for the first tab', async () => {
+    base();
+    renderWithProviders(
+      <>
+        <Settings />
+        <Loc />
+      </>,
+      { route: '/settings' },
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Backups' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=backups');
+    await userEvent.click(screen.getByRole('tab', { name: 'Sync and matching' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings$/);
+  });
+
+  it('still focuses the skip-words field at /settings#skip-words', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings#skip-words' });
+    const input = await screen.findByLabelText('Skip plans in every playlist whose title contains');
+    await waitFor(() => expect(input).toHaveFocus());
   });
 });

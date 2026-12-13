@@ -1,0 +1,25 @@
+import { expect, fastSetup, test } from './fixtures.js';
+
+test('settings: one section at a time, and the address remembers the tab', async ({ app, browser }) => {
+  const seeded = await fastSetup(app);
+  const context = await browser.newContext({ baseURL: app.url, storageState: seeded.storageState });
+  const page = await context.newPage();
+
+  await page.goto('/settings');
+  await expect(page.getByRole('tab', { name: 'Sync and matching', selected: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sync and matching' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'API keys' })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'API keys' }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=keys$/);
+  await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sync and matching' })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'API keys', selected: true })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Appearance' }).click();
+  await page.getByRole('link', { name: 'Change the appearance' }).click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  await context.close();
+});

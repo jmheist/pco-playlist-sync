@@ -1,31 +1,166 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Review } from '../../src/web/pages/Review';
 import { reviewItem, song, track } from './fixtures';
 import { mockApi, renderWithProviders, reply } from './helpers';
 
 const cardTitles = (region: HTMLElement) => within(region).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 
+const rowOf = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('article')!;
+
 describe('Review', () => {
-  it('Use this saves the choice and the item disappears', async () => {
-    let items = [reviewItem(), reviewItem({ song: song({ songId: 's2', arrangementId: null, title: 'Way Maker' }) })];
-    const calls = mockApi({
+  const sync = { mappingId: 'm1', name: 'Sunday Morning – Setlist', result: 'updated' as const };
+  const twoSongs = () => [reviewItem(), reviewItem({ song: song({ songId: 's2', arrangementId: null, title: 'Way Maker' }) })];
+  const serverFor = (items: ReturnType<typeof twoSongs>, extra: Record<string, unknown> = {}) =>
+    mockApi({
       'GET /api/review': () => items,
       'GET /api/review/count': () => ({ count: items.length }),
+      'GET /api/review/search': [track('alt', { name: 'Alt take', artists: ['Other', 'Third'] })],
       'POST /api/review/choose': (c) => {
-        items = items.filter((i) => i.songId !== (c.body as { songId: string }).songId);
-        return { songId: 's1', arrangementId: 'a1', trackId: 'c2', syncs: [{ mappingId: 'm1', name: 'Sunday Morning – Setlist', result: 'updated' }] };
+        const body = c.body as { songId: string; trackId: string };
+        const i = items.findIndex((x) => x.songId === body.songId);
+        if (i >= 0) items.splice(i, 1);
+        return { songId: body.songId, arrangementId: null, trackId: body.trackId, syncs: [sync] };
+      },
+      ...extra,
+    });
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('Use this saves the choice and collapses the song to a one-line match', async () => {
+    const items = twoSongs();
+    const calls = serverFor(items);
+    renderWithProviders(<Review />, { route: '/review' });
+    const row = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+    await userEvent.click(within(row).getAllByRole('button', { name: 'Use this' })[1]!);
+    expect(await screen.findByText('Matched to Track c2 – Band')).toBeInTheDocument();
+    const collapsed = rowOf('Great Is Thy Faithfulness');
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ songId: 's1', arrangementId: 'a1', trackId: 'c2' });
+    expect(within(collapsed).getByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).toBeInTheDocument();
+    expect(within(collapsed).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+    expect(within(collapsed).queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
+    expect(within(collapsed).queryByLabelText(/Search Spotify/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Way Maker' })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(/1 playlist updated/);
+  });
+
+  it('shows a collapsed song again when the server brings it back with a different reason or candidates', async () => {
+    const items = twoSongs();
+    serverFor(items, {
+      'POST /api/review/choose': () => {
+        // Saved, but then Planning Center's link changed: the song needs review again, with new candidates.
+        items[0] = reviewItem({ reason: 'pco_link_changed', candidates: [track('c9', { name: 'New link take' })] });
+        return { songId: 's1', arrangementId: 'a1', trackId: 'c1', syncs: [] };
       },
     });
     renderWithProviders(<Review />, { route: '/review' });
     const row = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
-    const cards = within(row).getAllByRole('button', { name: 'Use this' });
-    await userEvent.click(cards[1]!);
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).not.toBeInTheDocument());
-    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ songId: 's1', arrangementId: 'a1', trackId: 'c2' });
-    expect(screen.getByRole('heading', { level: 2, name: 'Way Maker' })).toBeInTheDocument();
-    expect(await screen.findByRole('status')).toHaveTextContent(/1 playlist updated/);
+    await userEvent.click(within(row).getAllByRole('button', { name: 'Use this' })[0]!);
+    await waitFor(() => expect(screen.getByText('New link take')).toBeInTheDocument());
+    const again = rowOf('Great Is Thy Faithfulness');
+    expect(within(again).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+    expect(within(again).getAllByRole('button', { name: 'Use this' }).length).toBeGreaterThan(0);
+  });
+
+  it('moves focus to the next song and scrolls it into view', async () => {
+    serverFor(twoSongs());
+    renderWithProviders(<Review />, { route: '/review' });
+    const first = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+    await userEvent.click(within(first).getAllByRole('button', { name: 'Use this' })[0]!);
+    const next = screen.getByRole('heading', { level: 2, name: 'Way Maker' });
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(next).toHaveAttribute('tabindex', '-1');
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+  });
+
+  it('focuses the status message after the last song, and says all done', async () => {
+    serverFor([reviewItem()]);
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    await screen.findByText('Matched to Track c1 – Band');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+    expect(await screen.findByText('All done. Every song has a match.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing needs review/)).not.toBeInTheDocument();
+  });
+
+  it('Change expands the song again, and choosing again updates the match', async () => {
+    serverFor(twoSongs());
+    renderWithProviders(<Review />, { route: '/review' });
+    const first = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+    await userEvent.click(within(first).getAllByRole('button', { name: 'Use this' })[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const open = rowOf('Great Is Thy Faithfulness');
+    await userEvent.click(within(open).getAllByRole('button', { name: 'Use this' })[1]!);
+    expect(await screen.findByText('Matched to Track c2 – Band')).toBeInTheDocument();
+    expect(within(rowOf('Great Is Thy Faithfulness')).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+
+  it('keeps every chosen song collapsed when two saves overlap', async () => {
+    const items = twoSongs();
+    serverFor(items);
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      // The first song's save is slow (playlist syncs); the second finishes before it.
+      if (init?.method === 'POST' && String(init.body).includes('"s1"')) await new Promise((r) => setTimeout(r, 150));
+      return inner(input, init);
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' });
+    await userEvent.click(within(rowOf('Great Is Thy Faithfulness')).getAllByRole('button', { name: 'Use this' })[1]!);
+    await userEvent.click(within(rowOf('Way Maker')).getAllByRole('button', { name: 'Use this' })[0]!);
+    expect(await screen.findByText('Matched to Track c1 – Band')).toBeInTheDocument();
+    expect(await screen.findByText('Matched to Track c2 – Band', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getAllByText(/^Matched to/)).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Change' })).toHaveLength(2);
+  });
+
+  it('focuses the next song still in the list when the obvious one vanished from the server', async () => {
+    const items = [
+      reviewItem(),
+      reviewItem({ song: song({ songId: 's2', arrangementId: null, title: 'Way Maker' }) }),
+      reviewItem({ song: song({ songId: 's3', arrangementId: null, title: 'Oceans' }) }),
+    ];
+    serverFor(items, {
+      'POST /api/review/choose': () => {
+        items.splice(0, 2); // song 1 is saved and song 2 gets resolved elsewhere
+        return { songId: 's1', arrangementId: 'a1', trackId: 'c1', syncs: [] };
+      },
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Way Maker' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Oceans' })).toHaveFocus());
+  });
+
+  it('Change focuses the open row, and Cancel restores the collapsed row with focus on Change', async () => {
+    serverFor(twoSongs());
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const open = rowOf('Great Is Thy Faithfulness');
+    await waitFor(() => expect(within(open).getByRole('heading', { level: 2 })).toHaveFocus());
+    // The full row is back: details, reason and the original candidates.
+    expect(within(open).getByText('Thomas Chisholm')).toBeInTheDocument();
+    expect(within(open).getAllByRole('button', { name: 'Use this' })).toHaveLength(2);
+    await userEvent.click(within(open).getByRole('button', { name: 'Cancel' }));
+    const change = await screen.findByRole('button', { name: 'Change' });
+    await waitFor(() => expect(change).toHaveFocus());
+    expect(screen.getByText('Matched to Track c1 – Band')).toBeInTheDocument();
+  });
+
+  it('a failed save does not collapse the song', async () => {
+    mockApi({
+      'GET /api/review': twoSongs(),
+      'POST /api/review/choose': reply(400, { code: 'explicit_track', error: 'x' }),
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use this' }))[0]!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Explicit tracks can’t be used.');
+    expect(screen.queryByText(/^Matched to/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
   });
 
   it('renders exactly the candidates the API returns, in order (no client-side filtering)', async () => {
@@ -115,6 +250,41 @@ describe('Review', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Explicit tracks can’t be used.');
     // A failed choice leaves the song in the list.
     expect(screen.getByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).toBeInTheDocument();
+  });
+
+  describe('a choice made for another arrangement', () => {
+    const suggested = () =>
+      reviewItem({
+        reason: 'other_arrangement',
+        current: track('c1'),
+        candidates: [track('c1'), track('c2')],
+        otherArrangementName: 'Kings Kaleidoscope',
+      });
+
+    it('shows the reason and labels the suggested track with the other arrangement', async () => {
+      serverFor([suggested()]);
+      renderWithProviders(<Review />, { route: '/review' });
+      expect(
+        await screen.findByText('You chose this track for another arrangement of this song. Use it for this one too?'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Your choice for Kings Kaleidoscope')).toBeInTheDocument();
+      expect(screen.queryByText('Used now')).not.toBeInTheDocument();
+    });
+
+    it('falls back to a generic label when the name is unknown', async () => {
+      serverFor([{ ...suggested(), otherArrangementName: null }]);
+      renderWithProviders(<Review />, { route: '/review' });
+      expect(await screen.findByText('Your choice for another arrangement')).toBeInTheDocument();
+    });
+
+    it('Use this saves the choice for this arrangement', async () => {
+      const calls = serverFor([suggested()]);
+      renderWithProviders(<Review />, { route: '/review' });
+      const row = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+      await userEvent.click(within(row).getAllByRole('button', { name: 'Use this' })[0]!);
+      await screen.findByText('Matched to Track c1 – Band');
+      expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ songId: 's1', arrangementId: 'a1', trackId: 'c1' });
+    });
   });
 
   it('says when nothing needs review', async () => {

@@ -21,10 +21,12 @@ interface Props {
   busy?: boolean;
   /** Marks the track the playlist uses now. */
   current?: boolean;
+  /** Replaces "Used now" on the current track (e.g. a choice made for another arrangement). */
+  currentLabel?: string;
 }
 
 /** One Spotify track to choose: art, title, artist, album, length, an on-demand player and "Use this". */
-export function CandidateCard({ track, onUse, busy = false, current = false }: Props) {
+export function CandidateCard({ track, onUse, busy = false, current = false, currentLabel = 'Used now' }: Props) {
   const id = useId();
   const [preview, setPreview] = useState(false);
   const art = safeImage(track.albumArtUrl);
@@ -45,7 +47,7 @@ export function CandidateCard({ track, onUse, busy = false, current = false }: P
           <p className="candidate-meta muted">
             {track.album} · {formatDuration(track.durationMs)}
           </p>
-          {current && <p className="candidate-current">Used now</p>}
+          {current && <p className="candidate-current">{currentLabel}</p>}
         </div>
       </div>
       {preview && canPreview && (

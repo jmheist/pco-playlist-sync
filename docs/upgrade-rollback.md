@@ -17,7 +17,7 @@ The version is set by `PPS_VERSION` in `.env`. If the line is missing, it is `la
 
 Stable releases are published as `X.Y.Z`, `X.Y`, `X` and `latest`. Betas are published as `X.Y.Z-beta.N` and `beta`. Use stable for the machine your team depends on. Betas appear every time new work is merged for testing and can have rough edges.
 
-The **Settings** page also has an **update channel** (stable or beta). It only decides which kind of release the app tells you about. The app checks GitHub once a day and shows a notice. It never updates itself.
+The **Settings** page also has an **update channel** setting, stable or beta, on the **Sync and matching** tab. It only decides which kind of release the app tells you about. The app checks GitHub once a day and shows a notice. It never updates itself.
 
 ## Upgrade
 
@@ -45,7 +45,7 @@ Every release keeps its database compatible with the release before it. That mea
    docker compose pull && docker compose up -d
    ```
 
-Anything you did in the newer version (playlists, matches, users, settings) is still there. One exception in behavior: a Plans playlist (one made from several plans) follows only its first plan in the previous release, and skipped plans are ignored, until you upgrade again.
+Anything you did in the newer version (playlists, matches, users, settings) is still there. One exception in behavior: a Plans playlist (one made from several plans) follows only its first plan in the previous release, and skipped plans are ignored, until you upgrade again. Likewise, the app shows the previous release's look, and your custom [themes](themes.md) come back when you upgrade again.
 
 ## Rolling back further
 
@@ -84,11 +84,11 @@ From the command line. This always works, even if nobody can sign in:
    docker compose up -d
    ```
 
-   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check **Users** and **Settings** afterwards and revoke anything that should stay gone.
+   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check **Users** and the **API keys** tab in **Settings** afterwards and revoke anything that should stay gone.
 
 3. Make sure `PPS_VERSION` in `.env` names a version that works with the restored database (normally the one you ran when the backup was taken).
 
-If the owner can still sign in while the newer version runs, **Settings** also lists the backups and can restore one with a button. The app saves a safety backup of the current data first.
+If the owner can still sign in while the newer version runs, the **Backups** tab in **Settings** also lists the backups and can restore one with a button. The app saves a safety backup of the current data first.
 
 ### Forgot the owner's password
 
@@ -96,7 +96,7 @@ If the owner can still sign in while the newer version runs, **Settings** also l
 docker exec pco-playlist-sync pps reset-owner
 ```
 
-It prints a temporary password for the owner and signs that account out everywhere. Sign in with it, then change it right away in **Settings → Change password** (enter the temporary password as the current one). Changing it signs the account out on every other device.
+It prints a temporary password for the owner and signs that account out everywhere. Sign in with it, then change it right away in **Settings**, then the **Password** tab (enter the temporary password as the current one). Changing it signs the account out on every other device.
 
 ### The commands
 

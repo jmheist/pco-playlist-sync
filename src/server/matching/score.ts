@@ -50,17 +50,69 @@ function artistOverlap(authors: string[], artists: string[]): boolean {
   return ts.some((t) => as.some((a) => isSubset(t, a) || isSubset(a, t)));
 }
 
+type ScoredSong = Pick<PlanSong, 'title' | 'author'> & { arrangementName?: string | null };
+
+const NOISE_PHRASES = [
+  'default arrangement', 'lead sheet', 'original key', 'default', 'original', 'standard', 'acoustic', 'chart',
+  'arrangement', 'live', 'kids', 'youth', 'band', 'choir', 'version', 'cover',
+];
+const BARE_KEY = /^[a-g][#b]?m?$/;
+
+/** The arrangement name as an artist name, or null when it is only noise ("Default Arrangement", "Bb"...). */
+export function arrangementArtist(name: string | null | undefined): string | null {
+  if (!name) return null;
+  let n = ` ${normalizeName(name)} `.replace(/ key of [a-g]b? /g, ' ');
+  for (const phrase of NOISE_PHRASES) n = n.split(` ${phrase} `).join(' ');
+  // Removing a phrase leaves its trailing space behind, so a second pass catches adjacent phrases.
+  for (const phrase of NOISE_PHRASES) n = n.split(` ${phrase} `).join(' ');
+  const rest = n.trim().replace(/\s+/g, ' ');
+  if (rest === '' || BARE_KEY.test(rest)) return null;
+  return name.trim();
+}
+
+const VIDEO_NOISE = /\b(?:official|music video|lyric video|lyrics|video|audio|visualizer|live|acoustic|cover)\b/gi;
+
+/** Ways to read a video title as "<title> <sep> <artist>", "<artist> <sep> <title>", or "<title> (<artist>)". */
+function videoSplits(video: string): { title: string; artist: string }[] {
+  const out: { title: string; artist: string }[] = [];
+  const parts = video.split(/\s+[-–—|]\s+/).map((p) => p.trim()).filter((p) => p !== '');
+  if (parts.length >= 2) {
+    parts.forEach((p, i) => out.push({ title: p, artist: parts.filter((_, j) => j !== i).join(' ') }));
+  }
+  const paren = /^(.*\S)\s*[([]([^()[\]]+)[)\]]\s*$/.exec(video);
+  if (paren) out.push({ title: paren[1]!, artist: paren[2]! });
+  return out
+    .map((x) => ({ title: x.title, artist: x.artist.replace(/[([][^()[\]]*[)\]]/g, ' ').replace(VIDEO_NOISE, ' ').replace(/\s+/g, ' ').trim() }))
+    .filter((x) => x.artist !== '');
+}
+
+/** Artist names read from video titles whose title part matches the song title. */
+function hintArtists(songTitle: string, hintTitles: string[]): string[] {
+  const title = normalizeTitle(songTitle);
+  const out: string[] = [];
+  for (const h of hintTitles) {
+    for (const sp of videoSplits(h)) {
+      if (titleSimilarity(normalizeTitle(sp.title), title) >= HINT_MIN_SIMILARITY) out.push(sp.artist);
+    }
+  }
+  return out;
+}
+
 /** Score in [0, 1]: title similarity dominant, artist overlap a boost, hint-title match a small boost. */
 export function scoreCandidate(
-  song: Pick<PlanSong, 'title' | 'author'>,
+  song: ScoredSong,
   track: SpotifyTrack,
   hintTitles: string[],
 ): number {
   const trackTitle = normalizeTitle(track.name);
   let score = TITLE_WEIGHT * titleSimilarity(normalizeTitle(song.title), trackTitle);
-  if (artistOverlap(parseAuthors(song.author), track.artists ?? [])) score += ARTIST_WEIGHT;
+  const arr = arrangementArtist(song.arrangementName);
+  const names = [...parseAuthors(song.author), ...(arr ? [arr] : []), ...hintArtists(song.title, hintTitles)];
+  if (artistOverlap(names, track.artists ?? [])) score += ARTIST_WEIGHT;
   const hinted = hintTitles.some(
-    (h) => titleSimilarity(normalizeTitle(h), trackTitle) >= HINT_MIN_SIMILARITY,
+    (h) =>
+      titleSimilarity(normalizeTitle(h), trackTitle) >= HINT_MIN_SIMILARITY ||
+      videoSplits(h).some((sp) => titleSimilarity(normalizeTitle(sp.title), trackTitle) >= HINT_MIN_SIMILARITY),
   );
   if (hinted) score += HINT_BOOST;
   return Math.min(1, Math.max(0, score));
@@ -73,7 +125,7 @@ export interface RankResult {
 }
 
 export function rankCandidates(
-  song: Pick<PlanSong, 'title' | 'author'>,
+  song: ScoredSong,
   tracks: SpotifyTrack[],
   hintTitles: string[],
   opts: RankOptions,
@@ -107,7 +159,7 @@ function q(value: string): string {
   return value.replace(/"/g, '').replace(/\s+/g, ' ').trim();
 }
 
-export function searchQueries(song: PlanSong, hintTitles: string[]): string[] {
+export function searchQueries(song: ScoredSong, hintTitles: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (query: string): void => {
@@ -121,6 +173,8 @@ export function searchQueries(song: PlanSong, hintTitles: string[]): string[] {
   const first = parseAuthors(song.author).map(q).find((n) => n !== '');
   if (title !== '' && first) add(`track:"${title}" artist:"${first}"`);
   if (title !== '') add(`"${title}"`);
+  const arr = arrangementArtist(song.arrangementName);
+  if (title !== '' && arr) add(`${title} ${q(arr)}`);
   for (const h of hintTitles) {
     const v = q(h);
     if (v !== '') add(`"${v}"`);

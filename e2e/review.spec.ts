@@ -19,7 +19,15 @@ test('review: choosing a candidate updates the Spotify playlist', async ({ app, 
   const beta = ambiguous.locator('.candidate').filter({ hasText: 'Choir Beta' });
   await beta.getByRole('button', { name: 'Use this' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Match saved.' })).toBeVisible();
-  await expect(ambiguous).toHaveCount(0);
+  await expect(ambiguous.getByText(/^Matched to/)).toBeVisible();
+  await expect(ambiguous.locator('.candidate')).toHaveCount(0);
+
+  // The chosen song folds down to one line; Change brings the choices back and Cancel folds it again.
+  await ambiguous.getByRole('button', { name: 'Change' }).click();
+  await expect(ambiguous.locator('.candidate').first()).toBeVisible();
+  await ambiguous.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ambiguous.getByText(/^Matched to/)).toBeVisible();
+  await expect(ambiguous.locator('.candidate')).toHaveCount(0);
 
   // The mock playlist now has Choir Beta's version, not Choir Alpha's, and nothing explicit.
   await expect

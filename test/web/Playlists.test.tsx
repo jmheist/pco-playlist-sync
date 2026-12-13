@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { shortDay } from '../../src/web/planSummary';
 import { Playlists } from '../../src/web/pages/Playlists';
 import { mapping } from './fixtures';
 import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
@@ -27,6 +28,7 @@ const settings = {
   orgTimeZone: 'UTC',
   updateChannel: 'stable',
   setupComplete: true,
+  skipWords: [],
 };
 
 function base(extra: Record<string, unknown> = {}) {
@@ -55,7 +57,8 @@ describe('Playlists', () => {
     const calls = base({ 'POST /api/mappings/m1/pin': result() });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card();
-    const select = within(c).getByLabelText('Follow');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const select = await within(c).findByLabelText('Follow');
     await within(c).findByRole('option', { name: /Christmas evening/ });
     expect(within(c).queryByRole('option', { name: /Long ago/ })).not.toBeInTheDocument();
     await userEvent.selectOptions(select, 'p9');
@@ -154,6 +157,33 @@ describe('Playlists', () => {
     expect(calls.some((x) => x.method === 'PATCH')).toBe(false);
   });
 
+  it('a stored multi-plan name with {plan-title} can still be saved when something else changes', async () => {
+    const m = planMapping({ nameTemplate: '{plan-title}' });
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await within(c).findByRole('group', { name: 'Plans' });
+    const save = within(c).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeEnabled();
+    await userEvent.click(within(c).getByRole('checkbox', { name: /public/i }));
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ public: true }));
+  });
+
+  it('changing that name to another invalid value is still blocked', async () => {
+    const m = planMapping({ nameTemplate: '{plan-title}' });
+    base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await within(c).findByRole('group', { name: 'Plans' });
+    const name = within(c).getByLabelText('Name');
+    await userEvent.type(name, ' x');
+    expect(within(c).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  });
+
   it('a plan playlist can be given another set of plans', async () => {
     const m = planMapping();
     const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
@@ -248,14 +278,13 @@ describe('Playlists', () => {
     await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['a', 'b'] }));
   });
 
-  it('a plan card lists its plans and says how many are gone from Planning Center', async () => {
+  it('a plan card summarises its plans and says how many are gone from Planning Center', async () => {
     const m = planMapping({ planIds: ['p8', 'p9', 'x1', 'x2'], missingPlanCount: 2 });
     base({ 'GET /api/mappings': [m] });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Christmas');
-    expect(within(c).getByRole('list', { name: 'Plans on Christmas' })).toBeInTheDocument();
-    expect(within(c).getByText(/Christmas morning/)).toBeInTheDocument();
-    expect(within(c).getByText(/Christmas evening/)).toBeInTheDocument();
+    expect(within(c).queryByRole('list', { name: 'Plans on Christmas' })).not.toBeInTheDocument();
+    expect(within(c).getByText(`2 plans · ${shortDay('2099-12-25')}`)).toHaveClass('plan-summary');
     expect(within(c).getByText('2 plans are no longer in Planning Center')).toBeInTheDocument();
   });
 
@@ -374,5 +403,43 @@ describe('Playlists', () => {
     const c = await card();
     await userEvent.click(within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' }));
     expect(within(c).queryByLabelText('Skip plans whose title contains')).not.toBeInTheDocument();
+  });
+
+  it('the card is a summary: no Skip button, no Follow select, one plan line', async () => {
+    base();
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    expect(await within(c).findByText(`Next: ${shortDay(plans[1]!.firstTimeStart)} · Christmas morning`)).toHaveClass('plan-summary');
+    expect(within(c).queryByRole('button', { name: /^Skip / })).not.toBeInTheDocument();
+    expect(within(c).queryByLabelText('Follow')).not.toBeInTheDocument();
+    expect(within(c).queryByText('Kind')).not.toBeInTheDocument();
+    expect(within(c).getByText(/^Setlist · Sunday Morning$/)).toBeInTheDocument();
+  });
+
+  it('Edit has a Plans group with Follow, Skip buttons and the skip words; Skip posts at once', async () => {
+    const calls = base({ 'POST /api/mappings/m1/skip': result() });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const group = within(c).getByRole('group', { name: 'Plans' });
+    expect(within(group).getByText('Changes here take effect right away.')).toBeInTheDocument();
+    expect(within(group).getByLabelText('Follow')).toBeInTheDocument();
+    expect(within(group).getByLabelText('Skip plans whose title contains')).toBeInTheDocument();
+    await userEvent.click(await within(group).findByRole('button', { name: /^Skip .*Christmas morning/ }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')).toMatchObject({ path: '/api/mappings/m1/skip', body: { planId: 'p8' } }));
+    expect(calls.some((x) => x.method === 'PATCH')).toBe(false);
+  });
+
+  it('a Plans playlist card shows its summary and still the missing-plan note', async () => {
+    base({
+      'GET /api/mappings': [
+        mapping({ type: 'plan', planIds: ['p8', 'gone'], missingPlanIds: ['gone'], missingPlanCount: 1, plans: [{ id: 'p8', title: 'Christmas', date: '2099-12-25' }] }),
+      ],
+    });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    expect(within(c).getByText(`1 plan · ${shortDay('2099-12-25')}`)).toHaveClass('plan-summary');
+    expect(within(c).getByText('1 plan is no longer in Planning Center')).toBeInTheDocument();
+    expect(within(c).queryByRole('list', { name: /Plans on/ })).not.toBeInTheDocument();
   });
 });

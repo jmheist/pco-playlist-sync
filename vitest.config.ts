@@ -22,7 +22,7 @@ export default defineConfig({
           testTimeout: 15000,
           environment: 'jsdom',
           setupFiles: ['test/setup.ts', 'test/web/setup.ts'],
-          include: ['test/web/**/*.test.tsx'],
+          include: ['test/web/**/*.test.ts', 'test/web/**/*.test.tsx'],
         },
       },
     ],

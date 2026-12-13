@@ -2,6 +2,8 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import { AUDIT_ACTIONS } from '../../shared/types';
 import { api, friendlyError, type AuditEntry, type AuditFilters, type SyncRun } from '../api';
+import { PageHeader } from '../components/PageHeader';
+import { Tabs } from '../components/Tabs';
 import { formatDateTime, plural } from '../format';
 
 const TRIGGERS: Record<string, string> = { schedule: 'Scheduled', manual: 'Manual', api: 'API key' };
@@ -290,19 +292,27 @@ function AuditLog() {
   );
 }
 
+const TABS = [
+  { key: 'runs', label: 'Sync runs' },
+  { key: 'audit', label: 'Audit log' },
+];
+
 export function Logs() {
   return (
     <>
-      <h1>Logs</h1>
-      <section className="panel" aria-labelledby="logs-runs">
-        <h2 id="logs-runs">Sync runs</h2>
-        <SyncRuns />
-      </section>
-      <section className="panel" aria-labelledby="logs-audit">
-        <h2 id="logs-audit">Audit log</h2>
-        <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set in Settings.</p>
-        <AuditLog />
-      </section>
+      <PageHeader kicker="Activity" title="Logs" />
+      <Tabs label="Logs" tabs={TABS}>
+        {(current) =>
+          current === 'runs' ? (
+            <SyncRuns />
+          ) : (
+            <>
+              <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set in Settings.</p>
+              <AuditLog />
+            </>
+          )
+        }
+      </Tabs>
     </>
   );
 }

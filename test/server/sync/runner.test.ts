@@ -413,6 +413,15 @@ describe('plans playlist (several plans)', () => {
     expect(mapping('pp')).toMatchObject({ state: 'ok', currentPlanId: 'p1', name: 'Plan p1' });
   });
 
+  it('renames a stored {plan-title} – {plan-date} name with the first title and a date range', async () => {
+    addPlan('p2', SUN3, ['3']);
+    addPlan('p1', SUN2, ['1']);
+    addMapping({ id: 'pp', type: 'plan', planId: 'p2', planIdsJson: PLANS_JSON, nameTemplate: '{plan-title} – {plan-date}' });
+    addPlaylist('pl-pp');
+    await syncAll(ctx, 'manual', SYSTEM);
+    expect(mapping('pp')).toMatchObject({ state: 'ok', name: 'Plan p1 – Dec 13 – 20' });
+  });
+
   it('still syncs when one plan was deleted in Planning Center', async () => {
     addPlan('p2', SUN3, ['3']);
     addPlan('p1', SUN2, ['1']);
