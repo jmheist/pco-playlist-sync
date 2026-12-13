@@ -13,6 +13,7 @@ import {
   TrackNotFoundError,
 } from '../matching/resolve.js';
 import { PcoHttpError } from '../pco/http.js';
+import { openTrackStore } from '../matching/trackStore.js';
 import { searchQueries } from '../matching/score.js';
 import { planIdsOf, skipInputFor } from '../mappings/planIds.js';
 import { withoutSkipped } from '../../shared/planSkip.js';
@@ -173,7 +174,12 @@ export function registerReviewRoutes(app: FastifyInstance, ctx: RouteCtx): void 
     song ??= storedSong(db, songId, arrangementId);
     const currentLink = song ? pcoSpotifyTrackId(song) : null;
     try {
-      await chooseMatch({ db, spotify: s.spotify }, req.actor!, songId, arrangementId, trackId, currentLink);
+      const store = openTrackStore(db, s.settings, s.now);
+      try {
+        await chooseMatch({ db, spotify: s.spotify, trackCache: store.cache, now: s.now }, req.actor!, songId, arrangementId, trackId, currentLink);
+      } finally {
+        store.save(); // the fresh answer replaces what the cache held (also when it was explicit or missing)
+      }
     } catch (e) {
       if (e instanceof ExplicitTrackError) throw new ApiError(400, 'explicit_track', 'Explicit tracks cannot be used');
       if (e instanceof TrackNotFoundError) throw new ApiError(404, 'track_not_found', 'That Spotify track was not found');

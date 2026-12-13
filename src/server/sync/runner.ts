@@ -7,6 +7,7 @@ import type { AttentionReason, MappingState, SyncedSong } from '../../shared/typ
 import { renderName } from '../../shared/playlistName.js';
 import { applyPlaylist, PlaylistMissingError } from './apply.js';
 import { desiredForMapping, type MappingRow, type SyncCtx } from './desired.js';
+import { refreshTracksIfDue } from './trackRefresh.js';
 
 export type { SyncCtx } from './desired.js';
 
@@ -208,7 +209,7 @@ function markAll(ctx: SyncCtx, reason: AttentionReason): void {
 }
 
 async function run(ctx: SyncCtx, trigger: SyncTrigger, actor: Actor, targets: MappingRow[]): Promise<SyncRunSummary> {
-  ctx.trackCache.clear(); // per run: explicit flags and catalog changes are re-read every run
+  const requestsBefore = ctx.spotify.stats().requests;
   const runId = crypto.randomUUID();
   const startedAt = ctx.now();
   ctx.db
@@ -220,6 +221,7 @@ async function run(ctx: SyncCtx, trigger: SyncTrigger, actor: Actor, targets: Ma
   let fatal: Fatal | undefined;
   let crash: unknown;
   try {
+    if (trigger === 'schedule') await refreshTracksIfDue(ctx);
     for (const m of targets) {
       const r = await runOne(ctx, runId, m, actor);
       results.push(r.result);
@@ -232,6 +234,12 @@ async function run(ctx: SyncCtx, trigger: SyncTrigger, actor: Actor, targets: Ma
   } catch (e) {
     crash = e; // a bug or DB failure: still close the run
   }
+  try {
+    ctx.saveTracks?.(); // once per run, not per song
+  } catch (e) {
+    crash ??= e;
+  }
+  const spotifyRequests = ctx.spotify.stats().requests - requestsBefore;
 
   const errors = results.filter((r) => r.result === 'error');
   const status: SyncRunSummary['status'] =
@@ -261,9 +269,11 @@ async function run(ctx: SyncCtx, trigger: SyncTrigger, actor: Actor, targets: Ma
       mappings: results.length,
       updated: results.filter((r) => r.result === 'updated').length,
       errors: errors.length,
+      spotifyRequests,
       ...(fatal ? { stopped: fatal.message } : {}),
     },
   });
+  ctx.log?.(`Sync finished: ${spotifyRequests} Spotify requests`);
   if (crash) throw crash;
   return { runId, trigger, status, startedAt, finishedAt, results, ...(fatal ? { error: fatal.message } : {}) };
 }

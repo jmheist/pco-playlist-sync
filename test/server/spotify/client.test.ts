@@ -192,6 +192,16 @@ describe('client', () => {
       expect(sleep.mock.calls.map((c) => (c as unknown[])[0])).toEqual([1000, 1000]);
     });
 
+    it('stats() counts every request sent, retries included', async () => {
+      const c = mk();
+      expect(c.stats()).toEqual({ requests: 0 });
+      await c.me();
+      expect(c.stats().requests).toBe(1);
+      mock.state.rateLimitNext = 2;
+      await c.me();
+      expect(c.stats().requests).toBe(4); // two 429s and the answer
+    });
+
     it('gives up after 3 retries with SpotifyUnavailableError', async () => {
       mock.state.rateLimitNext = 10;
       sleep.mockClear();

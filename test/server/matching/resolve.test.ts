@@ -277,7 +277,7 @@ describe('resolveSong', () => {
       const r = await resolveSong(ctx, agbtc);
       expect(r.track?.id).not.toBe('kk');
       expect(r.track).toBeNull();
-      expect(ctx.trackCache.get('kk')?.explicit).not.toBe(false);
+      expect(ctx.trackCache.get('kk')?.track?.explicit).not.toBe(false);
     });
 
     const seedReview = async (snapshot: object, cands: SpotifyTrack[]) => {
@@ -440,6 +440,82 @@ describe('chooseMatch', () => {
     expect(listNeedsReview(ctx.db)).toEqual([]);
     expect(rows()[0]).toMatchObject({ source: 'manual', spotifyTrackId: 'man', pcoLinkAtChoice: 'lnk', needsReview: false, reviewReason: null, updatedBy: 'u1' });
     expect(ctx.db.select().from(auditLog).where(eq(auditLog.action, 'match.chosen')).all()).toHaveLength(1);
+  });
+});
+
+describe('the track cache', () => {
+  const DAY = 86_400_000;
+  const T0 = new Date('2026-12-13T12:00:00Z');
+  const at = (t: SpotifyTrack | null, checkedAt: number) => ({ track: t, checkedAt });
+
+  it('a sync uses a cached track whatever its age and never asks Spotify for it', async () => {
+    ctx.trackCache.set('lnk', at(track('lnk'), T0.getTime() - 400 * DAY));
+    const r = await resolveSong(ctx, song({ links: [spLink('lnk')] }));
+    expect(r.track?.id).toBe('lnk');
+    expect(getTracks).not.toHaveBeenCalled();
+  });
+
+  it('asks Spotify for an id that is not cached and records it with the time checked', async () => {
+    addCat(track('lnk'));
+    const withClock = { ...ctx, now: () => T0 };
+    await resolveSong(withClock, song({ links: [spLink('lnk')] }));
+    expect(getTracks).toHaveBeenCalledTimes(1);
+    expect(ctx.trackCache.get('lnk')).toEqual(at(track('lnk'), T0.getTime()));
+  });
+
+  it('records a 404 as null and does not ask again', async () => {
+    searchResults = [track('good')];
+    const withClock = { ...ctx, now: () => T0 };
+    await resolveSong(withClock, song({ links: [spLink('gone')] }));
+    expect(ctx.trackCache.get('gone')).toEqual(at(null, T0.getTime()));
+    getTracks.mockClear();
+    await resolveSong(withClock, song({ links: [spLink('gone')] }));
+    expect(getTracks).not.toHaveBeenCalled();
+  });
+
+  it('records search results with the time checked', async () => {
+    searchResults = [track('good')];
+    await resolveSong({ ...ctx, now: () => T0 }, song());
+    expect(ctx.trackCache.get('good')).toEqual(at(track('good'), T0.getTime()));
+  });
+
+  it('a cached entry that is explicit is never used, for a link, a manual or an auto match', async () => {
+    searchResults = [track('good')];
+    ctx.trackCache.set('lnk', at(track('lnk', { explicit: true }), T0.getTime()));
+    const viaLink = await resolveSong(ctx, song({ links: [spLink('lnk')] }));
+    expect(viaLink.track?.id).toBe('good');
+    expect(viaLink.needsReview).toBe('explicit');
+
+    ctx.trackCache.set('man', at(track('man', { explicit: true }), T0.getTime()));
+    addCat(track('good'));
+    await choose('a1', 'good');
+    rows().forEach((r) => ctx.db.update(songMatches).set({ spotifyTrackId: 'man' }).where(eq(songMatches.id, r.id)).run());
+    const viaManual = await resolveSong(ctx, song({ songId: 's1' }));
+    expect(viaManual.track?.id).not.toBe('man');
+    expect(viaManual.needsReview).toBe('explicit');
+  });
+
+  it('a cached entry whose explicit flag is not false (unknown) counts as not clean', async () => {
+    searchResults = [];
+    ctx.trackCache.set('lnk', at({ ...track('lnk'), explicit: undefined as unknown as boolean }, T0.getTime()));
+    const r = await resolveSong(ctx, song({ links: [spLink('lnk')] }));
+    expect(r.track).toBeNull();
+  });
+
+  it('chooseMatch always asks Spotify, even when the track is cached, and updates the cache', async () => {
+    addCat(track('man'));
+    ctx.trackCache.set('man', at(track('man', { name: 'Stale' }), T0.getTime() - DAY));
+    await chooseMatch({ ...ctx, now: () => T0 }, { kind: 'system' }, 's1', 'a1', 'man');
+    expect(getTracks).toHaveBeenCalledTimes(1);
+    expect(ctx.trackCache.get('man')).toEqual(at(track('man'), T0.getTime()));
+  });
+
+  it('chooseMatch refuses a track that is clean in the cache but explicit at Spotify now', async () => {
+    addCat(track('man', { explicit: true }));
+    ctx.trackCache.set('man', at(track('man'), T0.getTime()));
+    await expect(choose('a1', 'man')).rejects.toBeInstanceOf(ExplicitTrackError);
+    expect(rows()).toEqual([]);
+    expect(ctx.trackCache.get('man')?.track?.explicit).toBe(true);
   });
 });
 

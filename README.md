@@ -26,6 +26,10 @@ Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (an
 
 The matcher uses the song's title, author and arrangement name (and the artist of an attached video) to find the right Spotify track. **Needs review** lists the songs it is unsure about, with the best candidates. Once you choose one, the song folds down to one line ("Matched to ..."), with **Change** to pick again and **Cancel** to fold it back. If you already chose a version for another arrangement of the same song, it is suggested as a candidate.
 
+### How often Spotify is asked
+
+To keep Spotify's request limits calm, a sync reuses the tracks it already knows and only asks Spotify about songs that are new or changed in Planning Center, so a new song is matched straight away. Known tracks are re-checked with Spotify overnight instead, a little at a time (the oldest first, up to 150 a night, once the time in your organization's time zone is past 03:00). If Spotify later marks a track explicit, it can take a few nights before the app notices and drops it. A track you choose by hand is always checked with Spotify at that moment. Explicit tracks are never added.
+
 ### Logs
 
 **Logs** has two tabs: **Sync runs**, what each sync did, and **Audit log**, who changed what in the app (playlists, users, settings, themes). The address `/logs?tab=audit` opens the audit log directly.
