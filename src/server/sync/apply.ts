@@ -1,5 +1,5 @@
 import { ExplicitTrackError } from '../matching/resolve.js';
-import type { SpotifyClient } from '../spotify/client.js';
+import { PLAYLIST_DESCRIPTION, type SpotifyClient } from '../spotify/client.js';
 import type { SpotifyTrack } from '../../shared/types.js';
 
 export class PlaylistMissingError extends Error {
@@ -41,6 +41,14 @@ export async function applyPlaylist(
 ): Promise<{ changed: boolean; added: string[]; removed: string[] }> {
   const current = await spotify.getPlaylist(playlistId);
   if (!current) throw new PlaylistMissingError(playlistId);
+  // Playlists made before descriptions existed show "null" in Spotify; fill it in once, never over a person's text.
+  if (current.description === null) {
+    try {
+      await spotify.updatePlaylistDetails(playlistId, { description: PLAYLIST_DESCRIPTION });
+    } catch (e) {
+      console.warn(`Could not set the description on Spotify playlist ${playlistId}`, e);
+    }
+  }
   const desired = tracks.map((t) => t.uri);
   const same = desired.length === current.trackUris.length && desired.every((u, i) => u === current.trackUris[i]);
   if (same) return { changed: false, added: [], removed: [] };

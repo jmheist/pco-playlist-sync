@@ -7,6 +7,9 @@ import { SpotifyUnavailableError } from './auth.js';
  */
 export const PREMIUM_REQUIRED = true;
 
+/** Spotify's apps render a missing description as "null", so every playlist we manage gets this one. */
+export const PLAYLIST_DESCRIPTION = 'Updated automatically from Planning Center by PCO Playlist Sync.';
+
 /** Confirmed current (non-removed) endpoints, relative to the API base. */
 const PATHS = {
   me: '/v1/me',
@@ -47,9 +50,11 @@ export interface OwnPlaylist {
 export interface SpotifyClient {
   me(): Promise<{ id: string; displayName: string; product: string | null }>;
   listOwnPlaylists(): Promise<OwnPlaylist[]>;
-  getPlaylist(id: string): Promise<{ id: string; name: string; snapshotId: string; trackUris: string[] } | null>;
+  getPlaylist(
+    id: string,
+  ): Promise<{ id: string; name: string; snapshotId: string; description: string | null; trackUris: string[] } | null>;
   createPlaylist(name: string, isPublic: boolean): Promise<{ id: string }>;
-  updatePlaylistDetails(id: string, details: { name?: string; public?: boolean }): Promise<void>;
+  updatePlaylistDetails(id: string, details: { name?: string; public?: boolean; description?: string }): Promise<void>;
   replaceItems(playlistId: string, uris: string[]): Promise<void>;
   search(query: string, limit: number): Promise<SpotifyTrack[]>;
   getTracks(ids: string[]): Promise<SpotifyTrack[]>;
@@ -192,9 +197,10 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
   }
 
   async function getPlaylist(id: string) {
-    const head = await call('GET', PATHS.playlist(id), { query: { fields: 'id,name,snapshot_id' } });
+    const head = await call('GET', PATHS.playlist(id), { query: { fields: 'id,name,snapshot_id,description' } });
     if (head.status === 404) return null;
-    const h = head.json as { name: string; snapshot_id?: string };
+    const h = head.json as { name: string; snapshot_id?: string; description?: string | null };
+    const description = h.description?.trim() && h.description.trim() !== 'null' ? h.description : null;
     const trackUris: string[] = [];
     for (let offset = 0; ; ) {
       const r = await call('GET', PATHS.playlistItems(id), { query: { limit: ITEMS_PAGE, offset } });
@@ -209,18 +215,19 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
       offset += items.length;
       if (items.length === 0 || offset >= (page.total ?? 0)) break;
     }
-    return { id, name: h.name, snapshotId: h.snapshot_id ?? '', trackUris };
+    return { id, name: h.name, snapshotId: h.snapshot_id ?? '', description, trackUris };
   }
 
   async function createPlaylist(name: string, isPublic: boolean) {
-    const j = (await callOk('POST', PATHS.ownPlaylists, { body: { name, public: isPublic } })) as { id: string };
+    const j = (await callOk('POST', PATHS.ownPlaylists, { body: { name, public: isPublic, description: PLAYLIST_DESCRIPTION } })) as { id: string };
     return { id: j.id };
   }
 
-  async function updatePlaylistDetails(id: string, details: { name?: string; public?: boolean }) {
-    const body: { name?: string; public?: boolean } = {};
+  async function updatePlaylistDetails(id: string, details: { name?: string; public?: boolean; description?: string }) {
+    const body: { name?: string; public?: boolean; description?: string } = {};
     if (details.name !== undefined) body.name = details.name;
     if (details.public !== undefined) body.public = details.public;
+    if (details.description !== undefined) body.description = details.description;
     await callOk('PUT', PATHS.playlist(id), { body });
   }
 
