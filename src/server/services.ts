@@ -167,6 +167,7 @@ export function createAppServices(opts: AppServicesOptions): AppServices {
   const spotify = createSpotifyClient({
     getAccessToken: () => spotifyAuth.getAccessToken(),
     forceRefresh: () => spotifyAuth.forceRefresh(),
+    onRateLimit: (ms) => (opts.warn ?? console.warn)(`Spotify is rate limiting; pausing Spotify requests for ${Math.round(ms / 1000)} s`),
     ...(opts.spotifyApiBaseUrl ? { apiBaseUrl: opts.spotifyApiBaseUrl } : {}),
   });
 

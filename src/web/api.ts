@@ -439,7 +439,7 @@ const MESSAGES: Record<string, string> = {
   spotify_app_not_configured: 'Enter the Spotify app’s client ID and secret first.',
   spotify_auth_failed: 'Spotify sign-in didn’t finish. Start the sign-in again and paste the whole address from the browser.',
   spotify_reconnect_required: 'The Spotify sign-in has expired or was revoked. Sign in to Spotify again.',
-  spotify_unavailable: 'Spotify isn’t responding right now. Try again in a minute.',
+  spotify_unavailable: 'Spotify isn’t answering right now, or has asked the app to slow down for a while. Try again in a few minutes.',
   spotify_error: 'Spotify refused the request. Try again; if it keeps happening, check the logs.',
   confirm_replace_required: 'This playlist already has tracks. Confirm that they can be replaced.',
   playlist_in_use: 'That playlist is already used by another mapping. Pick a different one or create a new playlist.',
