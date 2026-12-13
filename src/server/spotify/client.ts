@@ -59,6 +59,8 @@ export interface SpotifyClient {
   replaceItems(playlistId: string, uris: string[]): Promise<void>;
   search(query: string, limit: number): Promise<SpotifyTrack[]>;
   getTracks(ids: string[]): Promise<SpotifyTrack[]>;
+  /** Requests sent to Spotify so far (each fetch, retries included). */
+  stats(): { requests: number };
 }
 
 export interface SpotifyClientDeps {
@@ -114,6 +116,7 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
   // When Spotify rate limits us, no request goes out until this time: every call fails at once instead of
   // waiting (and adding to the limit). Syncs then end quickly, and a person's click gets an answer.
   let blockedUntil = 0;
+  let requests = 0;
 
   function retryDelay(res: Response): number {
     const raw = res.headers.get('retry-after');
@@ -144,6 +147,7 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
       if (left > 0) throw new SpotifyUnavailableError('Spotify is rate limiting requests', { retryAfterMs: left });
       let res: Response;
       try {
+        requests += 1;
         res = await doFetch(url.toString(), {
           method,
           headers: {
@@ -288,5 +292,7 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
     return results.filter((t): t is SpotifyTrack => t !== null);
   }
 
-  return { me, listOwnPlaylists, getPlaylist, createPlaylist, updatePlaylistDetails, replaceItems, search, getTracks };
+  const stats = () => ({ requests });
+
+  return { me, listOwnPlaylists, getPlaylist, createPlaylist, updatePlaylistDetails, replaceItems, search, getTracks, stats };
 }

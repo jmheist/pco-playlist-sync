@@ -2,6 +2,7 @@ import { basename, dirname, join } from 'node:path';
 import { audit, type Actor } from './audit/audit.js';
 import { createBackup, restoreBackup } from './backup/backup.js';
 import { openDb, type Db } from './db/client.js';
+import { openTrackStore } from './matching/trackStore.js';
 import { createPcoClient, type PcoClient } from './pco/client.js';
 import { createPcoHttp } from './pco/http.js';
 import { createSecretStore, type SecretStore } from './secrets/crypto.js';
@@ -44,7 +45,7 @@ export interface AppServices {
   pcoConnected(): boolean;
   /** True when a Spotify refresh token is stored (the account has been signed in). */
   spotifyConnected(): boolean;
-  /** A fresh sync context (new per-run track cache). */
+  /** A fresh sync context (the stored track cache loaded into a per-run map, saved when the run ends). */
   syncCtx(): SyncCtx;
   now(): Date;
   /** fetch for the GitHub update check (the only outbound call that is not PCO/Spotify). */
@@ -196,7 +197,10 @@ export function createAppServices(opts: AppServicesOptions): AppServices {
     pco,
     pcoConnected: () => storedCreds() !== null,
     spotifyConnected: () => secrets.get('spotify.refreshToken') !== null,
-    syncCtx: () => ({ db, spotify, settings, trackCache: new Map(), pco: pco(), now }),
+    syncCtx: () => {
+      const store = openTrackStore(db, settings, now);
+      return { db, spotify, settings, trackCache: store.cache, saveTracks: store.save, log: opts.warn ?? console.warn, pco: pco(), now };
+    },
     now,
     fetch: opts.fetch ?? updateFetch,
     updateRepo: opts.updateRepo ?? null,

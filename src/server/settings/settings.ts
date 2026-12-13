@@ -6,6 +6,18 @@ import { audit, type Actor, type AuditInput } from '../audit/audit.js';
 import type { Db } from '../db/client.js';
 import { settings } from '../db/schema.js';
 
+/** A Spotify track as stored in the track cache (loose on extras, typed on what the app reads). */
+const cachedTrackSchema = z.object({
+  id: z.string(),
+  uri: z.string(),
+  name: z.string(),
+  artists: z.array(z.string()),
+  album: z.string(),
+  albumArtUrl: z.string().nullable(),
+  durationMs: z.number(),
+  explicit: z.boolean(),
+});
+
 const validTimeZone = (tz: string): boolean => {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
@@ -31,6 +43,10 @@ export const SETTING_SCHEMAS = {
   themeId: z.string().min(1).max(64),
   /** Themes this app's admins made or imported. Set through the theme routes only. */
   customThemes: z.array(customThemeSchema).max(MAX_CUSTOM_THEMES),
+  /** Spotify tracks seen so far, by track id (track null: Spotify answered 404). Kept by the sync, never edited directly. */
+  trackCache: z.record(z.string(), z.object({ track: cachedTrackSchema.nullable(), checkedAt: z.number(), usedAt: z.number().optional() })),
+  /** Org-local day (YYYY-MM-DD) the overnight track check last finished. Set by the sync. */
+  trackRefreshDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
 };
 
 export type SettingsMap = { [K in keyof typeof SETTING_SCHEMAS]: z.infer<(typeof SETTING_SCHEMAS)[K]> };
@@ -48,6 +64,8 @@ export const SETTING_DEFAULTS: SettingsMap = {
   pcoOrgId: null,
   themeId: 'default',
   customThemes: [],
+  trackCache: {},
+  trackRefreshDate: null,
 };
 
 export interface Settings {

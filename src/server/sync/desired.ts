@@ -10,7 +10,16 @@ import { decideSetlist, localDay, type SetlistDecision } from '../planning/setli
 import { orderSongbookTracks, songbookPlans, songbookRange } from '../planning/songbook.js';
 import type { AttentionReason, PlanRef, PlanSong, PlanSummary, SpotifyTrack, SyncedSong } from '../../shared/types.js';
 
-export type SyncCtx = ResolveCtx & { pco: PcoClient; now: () => Date };
+export type SyncCtx = ResolveCtx & {
+  pco: PcoClient;
+  now: () => Date;
+  /** Stores the track cache at the end of a run (absent: the cache lives for this ctx only). */
+  saveTracks?: () => void;
+  /** Test seam for the pause between overnight track checks. */
+  sleep?: (ms: number) => Promise<void>;
+  /** One-line progress messages (none unless given; the app passes its warn channel). */
+  log?: (message: string) => void;
+};
 export type MappingRow = typeof mappings.$inferSelect;
 
 export interface SongKey {

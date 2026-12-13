@@ -6,14 +6,17 @@ import type { Settings } from '../settings/settings.js';
 import type { SpotifyClient } from '../spotify/client.js';
 import type { MatchSource, PlanSong, ReviewReason, SpotifyTrack } from '../../shared/types.js';
 import { rankCandidates, searchQueries } from './score.js';
+import type { TrackCache } from './trackStore.js';
 import { fetchHintTitles } from './videoTitles.js';
 
 export type ResolveCtx = {
   db: Db;
   spotify: SpotifyClient;
   settings: Settings;
-  /** Per sync run: every track fetched or searched. */
-  trackCache: Map<string, SpotifyTrack>;
+  /** Every track fetched or searched so far, with when it was checked. A sync reuses an entry whatever its age. */
+  trackCache: TrackCache;
+  /** The clock for `checkedAt` (default: the system clock). */
+  now?: () => Date;
   /** Injectable fetch for YouTube hint titles. */
   fetch?: typeof fetch;
 };
@@ -96,15 +99,25 @@ export function pcoSpotifyTrackId(song: Pick<PlanSong, 'links'>): string | null 
   return null;
 }
 
-async function getTrack(
-  ctx: { spotify: SpotifyClient; trackCache: Map<string, SpotifyTrack> },
-  id: string,
-): Promise<SpotifyTrack | undefined> {
+type TrackCtx = { spotify: SpotifyClient; trackCache: TrackCache; now?: () => Date };
+const stamp = (ctx: Pick<TrackCtx, 'now'>): number => (ctx.now ? ctx.now() : new Date()).getTime();
+
+/** How stale `usedAt` may get before a sync stamps it again (keeps the stored cache from changing every run). */
+const USED_STAMP_EVERY_MS = 12 * 60 * 60 * 1000;
+
+/** A cached track (null: Spotify said 404) is used as is; Spotify is asked only for an id not cached yet. */
+async function getTrack(ctx: TrackCtx, id: string): Promise<SpotifyTrack | undefined> {
   const hit = ctx.trackCache.get(id);
-  if (hit) return hit;
+  const entry = hit ?? (await fetchTrack(ctx, id), ctx.trackCache.get(id)!);
+  const now = stamp(ctx);
+  if (entry.usedAt === undefined || now - entry.usedAt > USED_STAMP_EVERY_MS) entry.usedAt = now; // served to a sync: in use
+  return entry.track ?? undefined;
+}
+
+/** Asks Spotify about a track now and records the answer. */
+async function fetchTrack(ctx: TrackCtx, id: string): Promise<SpotifyTrack | undefined> {
   const [t] = await ctx.spotify.getTracks([id]);
-  if (!t) return undefined;
-  ctx.trackCache.set(t.id, t);
+  ctx.trackCache.set(id, { track: t ?? null, checkedAt: stamp(ctx) });
   return t;
 }
 
@@ -153,7 +166,7 @@ async function searchRank(ctx: ResolveCtx, song: PlanSong, hints: string[]): Pro
   let rank = rankCandidates(song, [], hints, opts);
   for (const query of searchQueries(song, hints)) {
     for (const t of await ctx.spotify.search(query, 10)) {
-      ctx.trackCache.set(t.id, t);
+      ctx.trackCache.set(t.id, { track: t, checkedAt: stamp(ctx) });
       if (!merged.has(t.id)) merged.set(t.id, t);
     }
     rank = rankCandidates(song, [...merged.values()], hints, opts);
@@ -276,7 +289,7 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
     const rank = rankCandidates(song, parseTracks(auto.candidatesJson), hints, opts);
     const top = rank.ranked[0];
     if (top && rank.needsReview === null && top.score >= opts.threshold) {
-      // The stored copy may be stale: check the track as Spotify has it now (never explicit).
+      // The stored copy may be stale: use the track as last checked (never explicit).
       const fresh = await getTrack(ctx, top.track.id);
       if (isClean(fresh)) {
         db.update(songMatches)
@@ -330,7 +343,7 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
 
 /** Stores a manual choice. `currentLinkTrackId` is the song's current PCO Spotify link (normalised id), if any. */
 export async function chooseMatch(
-  ctx: { db: Db; spotify: SpotifyClient; trackCache?: Map<string, SpotifyTrack> },
+  ctx: { db: Db; spotify: SpotifyClient; trackCache?: TrackCache; now?: () => Date },
   actor: Actor,
   songId: string,
   arrangementId: string | null,
@@ -338,7 +351,8 @@ export async function chooseMatch(
   currentLinkTrackId: string | null = null,
 ): Promise<void> {
   const id = parseSpotifyTrackId(trackId) ?? trackId.trim();
-  const track = await getTrack({ spotify: ctx.spotify, trackCache: ctx.trackCache ?? new Map() }, id);
+  // A person's click always checks Spotify now, whatever the cache holds, and refreshes the cache with the answer.
+  const track = await fetchTrack({ spotify: ctx.spotify, trackCache: ctx.trackCache ?? new Map(), ...(ctx.now ? { now: ctx.now } : {}) }, id);
   if (!track) throw new TrackNotFoundError(id);
   if (!isClean(track)) throw new ExplicitTrackError(id);
   const key = { songId, arrangementId: arrangementId ?? '' };

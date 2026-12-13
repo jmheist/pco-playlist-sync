@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { randomBytes } from 'node:crypto';
@@ -14,9 +14,11 @@ import { createSecretStore } from '../../../src/server/secrets/crypto.js';
 import { createSettings } from '../../../src/server/settings/settings.js';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import { chooseMatch, listNeedsReview } from '../../../src/server/matching/resolve.js';
-import { mappingPlanChoice, mappingSkip, mappings, syncRunItems, syncRuns } from '../../../src/server/db/schema.js';
+import { mappingPlanChoice, mappingSkip, mappings, songMatches, syncRunItems, syncRuns } from '../../../src/server/db/schema.js';
 import type { Db } from '../../../src/server/db/client.js';
 import { syncAll, syncMapping, type SyncCtx } from '../../../src/server/sync/runner.js';
+import { loadTrackCache, openTrackStore } from '../../../src/server/matching/trackStore.js';
+import { SpotifyUnavailableError } from '../../../src/server/spotify/auth.js';
 import type { SpotifyTrack } from '../../../src/shared/types.js';
 
 const pco = createPcoMock();
@@ -615,5 +617,294 @@ describe('mutex', () => {
     expect(single).toMatchObject({ mappingId: 'm', result: 'unchanged' });
     expect(writes()).toHaveLength(1);
     expect(db.select().from(syncRuns).all()).toHaveLength(2);
+  });
+});
+
+describe('track checks', () => {
+  const sleeps = vi.fn(async (_ms: number) => {});
+  const logs = vi.fn((_m: string) => {});
+  const trackIdOf = (r: string) => r.split('/v1/tracks/')[1]!.split('?')[0]!;
+  const lookups = () => sp.state.requests.filter((r) => r.includes('/v1/tracks/')).map(trackIdOf);
+  const searches = () => sp.state.requests.filter((r) => r.includes('/v1/search'));
+  const refreshDate = () => createSettings(db).get('trackRefreshDate');
+  const at = (iso: string) => {
+    clock = new Date(iso);
+  };
+
+  /** A ctx wired like services.syncCtx(): the track map comes from the stored cache and is saved at the end of a run. */
+  function storeCtx(over: Partial<SyncCtx> = {}): SyncCtx {
+    const base = makeCtx();
+    const store = openTrackStore(db, base.settings, () => clock);
+    return { ...base, trackCache: store.cache, saveTracks: store.save, sleep: sleeps, log: logs, ...over };
+  }
+
+  /** Songs with a stored manual match each to their (clean) track, in one setlist playlist. */
+  function useTracks(ids: string[]) {
+    addPlan('p2', SUN2, ids);
+    addMapping({ id: 'm', type: 'setlist' });
+    addPlaylist('pl-m');
+    for (const id of ids) {
+      db.insert(songMatches)
+        .values({ id: `row-${id}`, pcoSongId: id, pcoArrangementId: '', source: 'manual', spotifyTrackId: tid(id), pcoLinkAtChoice: tid(id), updatedAt: clock })
+        .run();
+    }
+  }
+  /** Rewrites checkedAt of stored entries (keyed by track id). */
+  const setChecked = (checked: Record<string, number>) => {
+    const c = loadTrackCache(createSettings(db));
+    for (const [id, when] of Object.entries(checked)) c.set(id, { ...c.get(id)!, checkedAt: when });
+    db.$client
+      .prepare("INSERT INTO settings (key, value_json) VALUES ('trackCache', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+      .run(JSON.stringify(Object.fromEntries(c)));
+  };
+
+  beforeEach(() => {
+    sleeps.mockClear();
+    logs.mockClear();
+  });
+
+  describe('daytime syncs', () => {
+    beforeEach(() => {
+      createSettings(db).set('trackRefreshDate', '2026-12-09', SYSTEM); // today's overnight check is already done
+    });
+
+    it('a second scheduled sync with no Planning Center change makes no track lookups', async () => {
+      addPlan('p2', SUN2, ['1', '2']);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups().sort()).toEqual([tid('1'), tid('2')]);
+
+      const seen = sp.state.requests.length;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      const later = sp.state.requests.slice(seen);
+      expect(later.length).toBeGreaterThan(0); // the playlist is still read
+      expect(later.every((r) => r.includes('/v1/playlists/'))).toBe(true);
+      expect(lookups()).toHaveLength(2);
+      expect(searches()).toHaveLength(0);
+    });
+
+    it('a new song is looked up straight away; the known ones are not', async () => {
+      addPlan('p2', SUN2, ['1', '2']);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      setPlanSongs('p2', ['1', '2', '3']);
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual([tid('3')]);
+      expect(tracksOf('pl-m')).toEqual([uri('1'), uri('2'), uri('3')]);
+    });
+
+    it('a new song with no link is searched straight away', async () => {
+      addPlan('p2', SUN2, ['1']);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(searches()).toHaveLength(0);
+      ensureSong('n', false);
+      sp.state.catalog.push({ ...track('found'), name: 'Song n', artists: ['Band'] });
+      setPlanSongs('p2', ['1', 'n'], false);
+      pco.state.attachments.song['1'] = [
+        { type: 'Attachment', id: 'att-1', attributes: { linked_url: `https://open.spotify.com/track/${tid('1')}` } },
+      ];
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(searches().length).toBeGreaterThan(0);
+    });
+
+    it('survives a restart: a new ctx reuses the stored tracks', async () => {
+      addPlan('p2', SUN2, ['1', '2']);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      const fresh = storeCtx();
+      expect([...fresh.trackCache.keys()].sort()).toEqual([tid('1'), tid('2')]);
+      sp.state.requests.length = 0;
+      await syncAll(fresh, 'schedule', SYSTEM);
+      expect(lookups()).toEqual([]);
+    });
+  });
+
+  describe('overnight check', () => {
+    const IDS = ['1', '2', '3'];
+
+    it('runs once a day, after 03:00 org time, for scheduled runs only', async () => {
+      useTracks(IDS);
+      await syncAll(storeCtx(), 'manual', SYSTEM); // fills the cache
+      expect(lookups()).toHaveLength(3);
+
+      at('2026-12-10T08:30:00Z'); // 02:30 in Chicago
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toHaveLength(3);
+      expect(refreshDate()).toBeNull();
+
+      at('2026-12-10T09:30:00Z'); // 03:30
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      expect(lookups()).toHaveLength(3); // a person's sync does not run it
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toHaveLength(6);
+      expect(refreshDate()).toBe('2026-12-10'); // set although fewer than 150 were checked
+
+      at('2026-12-10T10:30:00Z');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toHaveLength(6);
+
+      at('2026-12-11T09:30:00Z'); // next local day
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toHaveLength(9);
+      expect(refreshDate()).toBe('2026-12-11');
+    });
+
+    it('goes by the org-local day, not the UTC day', async () => {
+      useTracks(IDS);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      at('2026-12-11T05:00:00Z'); // 23:00 on Dec 10 in Chicago
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(refreshDate()).toBe('2026-12-10');
+      at('2026-12-11T08:00:00Z'); // 02:00 on Dec 11 in Chicago: too early
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(refreshDate()).toBe('2026-12-10');
+    });
+
+    it('re-checks the oldest first, stops at 150, spaces the requests, and records the new time', async () => {
+      const ids = Array.from({ length: 160 }, (_, i) => `s${i}`);
+      useTracks(ids);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const base = clock.getTime() - 10 * DAY;
+      const checked = Object.fromEntries(ids.map((id, i) => [tid(id), base + ((i * 37) % 160) * 1000]));
+      setChecked(checked);
+      const expected = Object.keys(checked).sort((a, b) => checked[a]! - checked[b]!).slice(0, 150);
+
+      at('2026-12-10T10:00:00Z');
+      sp.state.requests.length = 0;
+      sleeps.mockClear();
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual(expected);
+      expect(sleeps).toHaveBeenCalledTimes(149);
+      expect(sleeps.mock.calls.every((c) => c[0] === 1000)).toBe(true);
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(expected[0]!)!.checkedAt).toBe(clock.getTime());
+      const left = Object.keys(checked).filter((id) => !expected.includes(id));
+      expect(left).toHaveLength(10);
+      expect(cache.get(left[0]!)!.checkedAt).toBe(checked[left[0]!]);
+      expect(refreshDate()).toBe('2026-12-10');
+    });
+
+    it('stops on a rate limit, keeps what it checked, leaves the date unset, and the sync still runs', async () => {
+      const ids = ['1', '2', '3', '4', '5'];
+      useTracks(ids);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const old = clock.getTime() - 5 * DAY;
+      setChecked(Object.fromEntries(ids.map((id, i) => [tid(id), old + i * 1000])));
+
+      at('2026-12-10T10:00:00Z');
+      const real = plainSpotify();
+      let n = 0;
+      const limited: SpotifyClient = {
+        ...real,
+        getTracks: async (found) => {
+          if (++n > 2) throw new SpotifyUnavailableError('rate limited', { retryAfterMs: 3_600_000 });
+          return real.getTracks(found);
+        },
+      };
+      const summary = await syncAll(storeCtx({ spotify: limited }), 'schedule', SYSTEM);
+      expect(summary.status).toBe('ok');
+      expect(summary.results[0]).toMatchObject({ result: 'unchanged' });
+      expect(refreshDate()).toBeNull();
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(tid('1'))!.checkedAt).toBe(clock.getTime());
+      expect(cache.get(tid('2'))!.checkedAt).toBe(clock.getTime());
+      expect(cache.get(tid('3'))!.checkedAt).toBe(old + 2000);
+
+      at('2026-12-10T11:00:00Z'); // next hour: carries on with the oldest left
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual([tid('3'), tid('4'), tid('5')]);
+      expect(refreshDate()).toBe('2026-12-10');
+    });
+
+    it('also re-checks tracks a sync served through a Planning Center link, but not search candidates', async () => {
+      addPlan('p2', SUN2, ['1']); // linked song: no match row
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(tid('1'))?.usedAt).toBe(clock.getTime());
+      setChecked({ [tid('1')]: clock.getTime() - 5 * DAY });
+      db.$client
+        .prepare("UPDATE settings SET value_json = json_insert(value_json, '$.cand', json(?)) WHERE key = 'trackCache'")
+        .run(JSON.stringify({ track: track('cand'), checkedAt: 1 }));
+      sp.state.catalog.push(track('cand'));
+
+      at('2026-12-10T10:00:00Z');
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual([tid('1')]);
+    });
+
+    it('the 150 cap is for the night: what earlier runs refreshed today counts against it', async () => {
+      const ids = Array.from({ length: 160 }, (_, i) => `s${i}`);
+      useTracks(ids);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      at('2026-12-10T10:00:00Z');
+      const base = clock.getTime() - 10 * DAY;
+      const checked = Object.fromEntries(ids.map((id, i) => [tid(id), i < 100 ? clock.getTime() - 1000 : base + i * 1000]));
+      setChecked(checked);
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual(ids.slice(100, 150).map(tid)); // 150 - 100 already done today
+      expect(refreshDate()).toBe('2026-12-10');
+    });
+
+    it('a 404 during the check keeps the cached good track and its old checkedAt', async () => {
+      useTracks(IDS);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const old = clock.getTime() - 5 * DAY;
+      setChecked(Object.fromEntries(IDS.map((id) => [tid(id), old])));
+      const real = plainSpotify();
+      const gone: SpotifyClient = { ...real, getTracks: async (found) => (found[0] === tid('2') ? [] : real.getTracks(found)) }; // Spotify answers 404 for t2
+      at('2026-12-10T10:00:00Z');
+      await syncAll(storeCtx({ spotify: gone }), 'schedule', SYSTEM);
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(tid('2'))).toMatchObject({ checkedAt: old, track: { id: tid('2') } });
+      expect(cache.get(tid('1'))!.checkedAt).toBe(clock.getTime());
+    });
+
+    it('a track that turned explicit is updated, no longer used, and the song is flagged', async () => {
+      ensureSong('x', false);
+      addPlan('p2', SUN2, ['c', 'x']);
+      sp.state.catalog.push({ ...track('man'), name: 'Manual pick' });
+      db.insert(songMatches)
+        .values({ id: 'row-x', pcoSongId: 'x', pcoArrangementId: '', source: 'manual', spotifyTrackId: 'man', updatedAt: clock })
+        .run();
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      createSettings(db).set('trackRefreshDate', '2026-12-09', SYSTEM);
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(tracksOf('pl-m')).toEqual([uri('c'), 'spotify:track:man']);
+
+      sp.state.catalog = sp.state.catalog.map((t) => (t.id === 'man' ? { ...t, explicit: true } : t));
+      at('2026-12-10T10:00:00Z');
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(loadTrackCache(createSettings(db)).get('man')!.track!.explicit).toBe(true);
+      expect(tracksOf('pl-m')).toEqual([uri('c')]);
+      expect(listNeedsReview(db).find((r) => r.songId === 'x')).toMatchObject({ reason: 'explicit' });
+    });
+  });
+
+  describe('request counting', () => {
+    it('puts spotifyRequests in the sync.run audit entry and logs one line', async () => {
+      addPlan('p2', SUN2, ['1', '2']);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      createSettings(db).set('trackRefreshDate', '2026-12-09', SYSTEM);
+      const before = sp.state.requests.length;
+      const summary = await syncAll(storeCtx(), 'schedule', SYSTEM);
+      const made = sp.state.requests.length - before;
+      expect(made).toBeGreaterThan(0);
+      const entry = audits('sync.run').find((a) => a.targetId === summary.runId)!;
+      expect(entry.after).toMatchObject({ spotifyRequests: made });
+      expect(logs).toHaveBeenCalledWith(`Sync finished: ${made} Spotify requests`);
+    });
   });
 });
