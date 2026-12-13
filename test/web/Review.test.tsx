@@ -47,6 +47,24 @@ describe('Review', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/1 playlist updated/);
   });
 
+  it('shows a collapsed song again when the server brings it back with a different reason or candidates', async () => {
+    const items = twoSongs();
+    serverFor(items, {
+      'POST /api/review/choose': () => {
+        // Saved, but then Planning Center's link changed: the song needs review again, with new candidates.
+        items[0] = reviewItem({ reason: 'pco_link_changed', candidates: [track('c9', { name: 'New link take' })] });
+        return { songId: 's1', arrangementId: 'a1', trackId: 'c1', syncs: [] };
+      },
+    });
+    renderWithProviders(<Review />, { route: '/review' });
+    const row = (await screen.findByRole('heading', { level: 2, name: 'Great Is Thy Faithfulness' })).closest('article')!;
+    await userEvent.click(within(row).getAllByRole('button', { name: 'Use this' })[0]!);
+    await waitFor(() => expect(screen.getByText('New link take')).toBeInTheDocument());
+    const again = rowOf('Great Is Thy Faithfulness');
+    expect(within(again).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+    expect(within(again).getAllByRole('button', { name: 'Use this' }).length).toBeGreaterThan(0);
+  });
+
   it('moves focus to the next song and scrolls it into view', async () => {
     serverFor(twoSongs());
     renderWithProviders(<Review />, { route: '/review' });

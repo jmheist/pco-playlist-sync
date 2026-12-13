@@ -173,6 +173,18 @@ describe('Settings', () => {
     expect(row.textContent).not.toContain(KEY);
   });
 
+  it('keeps a new API key (and its secret) when you switch tabs and come back', async () => {
+    base({ 'POST /api/api-keys': () => reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY }) });
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText(KEY)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
+    expect(screen.queryByText(KEY)).not.toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'API keys' }));
+    expect(screen.getByText(KEY)).toBeVisible();
+  });
+
   it('hides restore from admins', async () => {
     base({}, admin);
     renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
@@ -225,6 +237,34 @@ describe('Settings: tabs', () => {
     expect(screen.getByRole('tabpanel')).toHaveAttribute('tabindex', '0');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Sync and matching']);
     expect(screen.queryByRole('heading', { name: 'API keys' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every panel with its own id; inactive ones are hidden and each tab controls its own', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+    expect(panels).toHaveLength(6);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
+    for (const tab of screen.getAllByRole('tab')) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(panel.hidden).toBe(tab.getAttribute('aria-selected') !== 'true');
+    }
+    await screen.findByLabelText('Key name');
+  });
+
+  it('scrolls the selected tab into view when it first appears', () => {
+    base();
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    try {
+      renderWithProviders(<Settings />, { route: '/settings?tab=version' });
+      expect(spy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+      expect(spy.mock.contexts[0]).toBe(screen.getByRole('tab', { name: 'Version' }));
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView
+      delete Element.prototype.scrollIntoView;
+    }
   });
 
   it('opens the tab named in the address', async () => {

@@ -347,14 +347,16 @@ function ReviewList({ items, onSaved, statusRef }: { items: ReviewItem[]; onSave
     request({ kind: 'next', from: keyId(entry.key) });
   };
 
-  const ids = new Set(items.map(keyId));
   return (
     <div ref={root}>
       {items.length === 0 && collapsed.length === 0 && <p className="empty">Nothing needs review. Every song has a confident match.</p>}
       {items.length === 0 && collapsed.length > 0 && <p className="empty">All done. Every song has a match.</p>}
       {order.map((key) => {
         const id = keyId(key);
-        const done = collapsed.find((c) => sameKey(c.key, key));
+        const live = items.find((i) => keyId(i) === id);
+        const found = collapsed.find((c) => sameKey(c.key, key));
+        // A song the server lists again with a different reason or candidates needs a new look: don't keep it collapsed.
+        const done = found && !(live && reviewChanged(found.item, live)) ? found : undefined;
         if (done && expanded.includes(id)) {
           return (
             <ReviewRow
@@ -380,12 +382,16 @@ function ReviewList({ items, onSaved, statusRef }: { items: ReviewItem[]; onSave
             />
           );
         }
-        const item = ids.has(id) ? items.find((i) => keyId(i) === id) : undefined;
+        const item = live;
         return item ? <ReviewRow key={id} item={item} onSaved={(msg, track) => matched(item, msg, track)} /> : null;
       })}
     </div>
   );
 }
+
+/** True when the song's review has moved on since it was collapsed (another reason, other candidates). */
+const reviewChanged = (was: ReviewItem, now: ReviewItem) =>
+  was.reason !== now.reason || was.candidates.map((t) => t.id).join() !== now.candidates.map((t) => t.id).join();
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 

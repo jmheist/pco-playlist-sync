@@ -276,19 +276,23 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
     const rank = rankCandidates(song, parseTracks(auto.candidatesJson), hints, opts);
     const top = rank.ranked[0];
     if (top && rank.needsReview === null && top.score >= opts.threshold) {
-      ctx.trackCache.set(top.track.id, top.track);
-      db.update(songMatches)
-        .set({
-          spotifyTrackId: top.track.id,
-          confidence: top.score,
-          needsReview: false,
-          reviewReason: null,
-          songSnapshotJson: snapshotOf(song),
-          updatedAt: new Date(),
-        })
-        .where(eq(songMatches.id, auto.id))
-        .run();
-      return { track: top.track, source: 'auto', needsReview: pending };
+      // The stored copy may be stale: check the track as Spotify has it now (never explicit).
+      const fresh = await getTrack(ctx, top.track.id);
+      if (isClean(fresh)) {
+        db.update(songMatches)
+          .set({
+            spotifyTrackId: fresh.id,
+            confidence: top.score,
+            needsReview: false,
+            reviewReason: null,
+            songSnapshotJson: snapshotOf(song),
+            updatedAt: new Date(),
+          })
+          .where(eq(songMatches.id, auto.id))
+          .run();
+        return { track: fresh, source: 'auto', needsReview: pending };
+      }
+      if (fresh) pending = 'explicit';
     }
     if (snapshotCurrent(auto.songSnapshotJson, song)) {
       // Nothing changed since this row was last searched: keep its candidates and track as they are.

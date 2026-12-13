@@ -155,7 +155,11 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
     : followed
       ? namePlanOf(followed)
       : null;
-  const planCount = isPlan ? planIds.length : 1;
+  // The name and plan-count rule applies only to what the user changed: a stored name that is no longer valid for
+  // its plans (as the server also allows) must not block saving something else.
+  const nameChecked = name.trim() !== typedName || planChanged;
+  const planCount = isPlan && nameChecked ? planIds.length : 1;
+  const pickerPlanCount = isPlan ? planIds.length : 1; // a new playlist's name is always checked
 
   const body: UpdateMapping = {};
   if (name.trim() !== typedName) body.name = name.trim();
@@ -171,11 +175,11 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
     body.confirmReplace = playlist.kind === 'existing' && playlist.confirmed;
   }
   const ready =
-    nameReady(name, m.type, planCount) &&
+    (!nameChecked || nameReady(name, m.type, planCount)) &&
     serviceTypeId !== '' &&
     (!isPlan || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
-    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type, planCount)) &&
+    (!swap || playlist === null || pickerReady(playlist, name.trim() || m.name, m.type, pickerPlanCount)) &&
     !save.isPending;
 
   const submit = (e: FormEvent) => {
@@ -291,7 +295,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
             selfMappingId={m.id}
             type={m.type}
             previewPlan={previewPlan}
-            planCount={planCount}
+            planCount={pickerPlanCount}
           />
           <p className="muted small">The current playlist stays on Spotify as it is.</p>
         </>

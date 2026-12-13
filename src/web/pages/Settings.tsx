@@ -562,7 +562,7 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
-      <Tabs label="Settings" tabs={TABS}>
+      <Tabs label="Settings" tabs={TABS} keepMounted>
         {(current) => {
           switch (current) {
             case 'appearance':

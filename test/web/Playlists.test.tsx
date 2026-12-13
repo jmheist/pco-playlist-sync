@@ -157,6 +157,33 @@ describe('Playlists', () => {
     expect(calls.some((x) => x.method === 'PATCH')).toBe(false);
   });
 
+  it('a stored multi-plan name with {plan-title} can still be saved when something else changes', async () => {
+    const m = planMapping({ nameTemplate: '{plan-title}' });
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await within(c).findByRole('group', { name: 'Plans' });
+    const save = within(c).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeEnabled();
+    await userEvent.click(within(c).getByRole('checkbox', { name: /public/i }));
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ public: true }));
+  });
+
+  it('changing that name to another invalid value is still blocked', async () => {
+    const m = planMapping({ nameTemplate: '{plan-title}' });
+    base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await within(c).findByRole('group', { name: 'Plans' });
+    const name = within(c).getByLabelText('Name');
+    await userEvent.type(name, ' x');
+    expect(within(c).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  });
+
   it('a plan playlist can be given another set of plans', async () => {
     const m = planMapping();
     const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });

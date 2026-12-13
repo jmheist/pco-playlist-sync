@@ -265,6 +265,21 @@ describe('resolveSong', () => {
       expect(listNeedsReview(ctx.db)).toEqual([]);
     });
 
+    it('never returns a re-scored stored candidate that is now explicit', async () => {
+      const { songMatches: sm } = await import('../../../src/server/db/schema.js');
+      ctx.db.insert(sm).values({
+        id: 'r3', pcoSongId: '11144597', pcoArrangementId: 'a9', source: 'auto', spotifyTrackId: 'kk',
+        confidence: 0.7, needsReview: true, reviewReason: 'low_confidence', candidatesJson: JSON.stringify([kk]),
+        songSnapshotJson: JSON.stringify(agbtc), updatedBy: 'system', updatedAt: new Date(),
+      }).run();
+      addCat({ ...kk, explicit: true }); // stored copy says clean; Spotify now says explicit
+      searchResults = [];
+      const r = await resolveSong(ctx, agbtc);
+      expect(r.track?.id).not.toBe('kk');
+      expect(r.track).toBeNull();
+      expect(ctx.trackCache.get('kk')?.explicit).not.toBe(false);
+    });
+
     const seedReview = async (snapshot: object, cands: SpotifyTrack[]) => {
       const { songMatches: sm } = await import('../../../src/server/db/schema.js');
       const bad = track('bad', { name: 'Other Song', artists: ['Nobody'] });
