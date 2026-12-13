@@ -543,7 +543,9 @@ describe('Review Focus', () => {
 });
 
 describe('errors and recovery', () => {
-  it('Spotify unavailable fails that mapping with sync_error, the next mapping still syncs, recovery next run', async () => {
+  it('Spotify rate limiting fails the mappings with sync_error without asking Spotify again until the wait is over, then recovers', async () => {
+    let t = 1_000_000;
+    ctx = makeCtx(createSpotifyClient({ getAccessToken: async () => 'tok', sleep: async () => {}, now: () => t }));
     addPlan('p2', SUN2, ['1']);
     addPlan('other', SUN2, ['2'], { st: '200' });
     addMapping({ id: 'm1', type: 'setlist' });
@@ -553,12 +555,16 @@ describe('errors and recovery', () => {
     sp.state.rateLimitNext = 4; // m1's first Spotify call exhausts its 429 retries
     const r = await syncAll(ctx, 'schedule', SYSTEM);
     expect(mapping('m1')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    // m2 fails at once too: Spotify asked for a wait, so no request goes out until it is over.
+    expect(mapping('m2')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+    expect(r.status).toBe('error');
+    expect(items('m1')[0]!.error).toMatch(/rate limit/i);
+    expect(sp.state.rateLimitNext).toBe(0);
+
+    t += 5_000; // the wait is over
+    await syncAll(ctx, 'schedule', SYSTEM);
     expect(mapping('m2')).toMatchObject({ state: 'ok' });
     expect(tracksOf('pl-m2')).toEqual([uri('2')]);
-    expect(r.status).toBe('partial');
-    expect(items('m1')[0]!.error).toMatch(/rate limit/i);
-
-    await syncAll(ctx, 'schedule', SYSTEM);
     expect(mapping('m1')).toMatchObject({ state: 'ok', attentionReason: null });
     expect(tracksOf('pl-m1')).toEqual([uri('1')]);
   });

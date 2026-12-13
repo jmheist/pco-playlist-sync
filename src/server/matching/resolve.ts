@@ -302,7 +302,11 @@ export async function resolveSong(ctx: ResolveCtx, song: PlanSong): Promise<Reso
     }
   }
 
-  // 4. Search.
+  // 4. Search. A song that found nothing last time is searched again only when it changed (or the matcher did).
+  const noMatch = [rows.arr, rows.song].find((r) => r?.source === 'auto' && !r.spotifyTrackId && r.reviewReason === 'no_match');
+  if (!pending && noMatch && snapshotCurrent(noMatch.songSnapshotJson, song)) {
+    return { track: null, source: 'auto', needsReview: 'no_match' };
+  }
   hints ??= await fetchHintTitles(song.links, ctx.fetch);
   const rank = await searchRank(ctx, song, hints);
   const top = rank.ranked[0];

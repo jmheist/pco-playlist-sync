@@ -199,16 +199,58 @@ describe('client', () => {
       expect(sleep).toHaveBeenCalledTimes(3);
     });
 
-    it('defaults to 1 s for a missing/invalid Retry-After and caps at 60 s', async () => {
+    it('defaults to 1 s for a missing/invalid Retry-After and waits a short Retry-After', async () => {
       const answers = [
         new Response('{}', { status: 429 }),
         new Response('{}', { status: 429, headers: { 'retry-after': 'soon' } }),
-        new Response('{}', { status: 429, headers: { 'retry-after': '999' } }),
+        new Response('{}', { status: 429, headers: { 'retry-after': '8' } }),
         new Response(JSON.stringify({ id: 'u' }), { status: 200 }),
       ];
       sleep.mockClear();
       await mk({ fetch: (async () => answers.shift()!) as unknown as typeof fetch }).me();
-      expect(sleep.mock.calls.map((c) => (c as unknown[])[0])).toEqual([1000, 1000, 60000]);
+      expect(sleep.mock.calls.map((c) => (c as unknown[])[0])).toEqual([1000, 1000, 8000]);
+    });
+
+    it('a long Retry-After fails straight away, and every call until then fails without asking Spotify', async () => {
+      let t = 1_000_000;
+      let calls = 0;
+      const onRateLimit = vi.fn();
+      const f = (async () => {
+        calls += 1;
+        return calls === 1
+          ? new Response('{}', { status: 429, headers: { 'retry-after': '3600' } })
+          : new Response(JSON.stringify({ id: 'u' }), { status: 200 });
+      }) as unknown as typeof fetch;
+      sleep.mockClear();
+      const c = mk({ fetch: f, now: () => t, onRateLimit });
+      const err = await c.me().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SpotifyUnavailableError);
+      expect((err as SpotifyUnavailableError).retryAfterMs).toBe(3_600_000);
+      expect(sleep).not.toHaveBeenCalled();
+      expect(onRateLimit).toHaveBeenCalledWith(3_600_000);
+
+      t += 60_000; // still inside the wait: no request goes out
+      const again = await c.me().catch((e: unknown) => e);
+      expect(again).toBeInstanceOf(SpotifyUnavailableError);
+      expect((again as SpotifyUnavailableError).retryAfterMs).toBe(3_540_000);
+      expect(calls).toBe(1);
+
+      t += 3_540_000; // the wait is over: requests go out again
+      expect((await c.me()).id).toBe('u');
+      expect(calls).toBe(2);
+    });
+
+    it('after giving up on repeated 429s, holds off for the last Retry-After', async () => {
+      let calls = 0;
+      const f = (async () => {
+        calls += 1;
+        return new Response('{}', { status: 429, headers: { 'retry-after': '5' } });
+      }) as unknown as typeof fetch;
+      const c = mk({ fetch: f, now: () => 0 });
+      await expect(c.me()).rejects.toBeInstanceOf(SpotifyUnavailableError);
+      expect(calls).toBe(4);
+      await expect(c.me()).rejects.toBeInstanceOf(SpotifyUnavailableError);
+      expect(calls).toBe(4);
     });
 
     it('maps 5xx and network errors to SpotifyUnavailableError', async () => {

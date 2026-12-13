@@ -28,7 +28,8 @@ const WRITE_CHUNK = 100;
 const TRACK_CONCURRENCY = 5;
 const MAX_429_RETRIES = 3;
 const DEFAULT_RETRY_MS = 1000;
-const MAX_RETRY_MS = 60_000;
+/** A Retry-After up to this long is waited out; a longer one fails the call at once (see `blockedUntil`). */
+const MAX_RETRY_MS = 10_000;
 
 export class SpotifyApiError extends Error {
   readonly status: number;
@@ -67,6 +68,10 @@ export interface SpotifyClientDeps {
   fetch?: typeof fetch;
   /** Test seam for 429 waits. */
   sleep?: (ms: number) => Promise<void>;
+  /** Test seam for the clock. */
+  now?: () => number;
+  /** Called when Spotify asks for a wait too long to sit out; the argument is the wait in ms. */
+  onRateLimit?: (retryAfterMs: number) => void;
 }
 
 interface RawImage { url?: string; width?: number | null }
@@ -105,11 +110,22 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
   const doFetch = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
+  const now = deps.now ?? (() => Date.now());
+  // When Spotify rate limits us, no request goes out until this time: every call fails at once instead of
+  // waiting (and adding to the limit). Syncs then end quickly, and a person's click gets an answer.
+  let blockedUntil = 0;
+
   function retryDelay(res: Response): number {
     const raw = res.headers.get('retry-after');
     const secs = raw === null || raw.trim() === '' ? NaN : Number(raw);
     if (!Number.isFinite(secs) || secs < 0) return DEFAULT_RETRY_MS;
-    return Math.min(secs * 1000, MAX_RETRY_MS);
+    return secs * 1000;
+  }
+
+  function block(wait: number): SpotifyUnavailableError {
+    blockedUntil = Math.max(blockedUntil, now() + wait);
+    deps.onRateLimit?.(wait);
+    return new SpotifyUnavailableError('Spotify is rate limiting requests', { retryAfterMs: wait });
   }
 
   /** Returns the response for 2xx and 404; throws for everything else. */
@@ -124,6 +140,8 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
     let refreshed = false;
     let retries429 = 0;
     for (;;) {
+      const left = blockedUntil - now();
+      if (left > 0) throw new SpotifyUnavailableError('Spotify is rate limiting requests', { retryAfterMs: left });
       let res: Response;
       try {
         res = await doFetch(url.toString(), {
@@ -144,9 +162,7 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
       }
       if (res.status === 429) {
         const wait = retryDelay(res);
-        if (retries429 >= MAX_429_RETRIES) {
-          throw new SpotifyUnavailableError('Spotify is rate limiting requests', { retryAfterMs: wait });
-        }
+        if (wait > MAX_RETRY_MS || retries429 >= MAX_429_RETRIES) throw block(wait);
         retries429 += 1;
         await sleep(wait);
         continue;

@@ -381,6 +381,19 @@ describe('resolveSong', () => {
     expect(rows()[0]!.spotifyTrackId).toBeNull();
   });
 
+  it('a song with no match is not searched again on the next sync unless it changes', async () => {
+    searchResults = [];
+    expect((await resolveSong(ctx, song())).needsReview).toBe('no_match');
+    search.mockClear();
+    expect(await resolveSong(ctx, song())).toEqual({ track: null, source: 'auto', needsReview: 'no_match' });
+    expect(search).not.toHaveBeenCalled();
+    // A change in Planning Center (here the title) searches again.
+    searchResults = [track('good')];
+    const r = await resolveSong(ctx, song({ title: 'Goodness of God (Live)' }));
+    expect(search).toHaveBeenCalled();
+    expect(r.track?.id).toBe('good');
+  });
+
   it('stops searching once a confident query is found, otherwise tries every query', async () => {
     searchResults = [track('good')];
     await resolveSong(ctx, song());
