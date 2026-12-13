@@ -53,7 +53,7 @@ test('capture documentation screenshots', async ({ page }) => {
   await expect(page.getByRole('article').filter({ hasText: E2E.songs.ambiguous })).toBeVisible();
   await shot('review', true);
 
-  await page.goto('/settings/appearance');
+  await page.goto('/settings?tab=appearance');
   await expect(page.getByRole('heading', { name: 'Theme', level: 2 })).toBeVisible();
   await shot('appearance', true);
 });

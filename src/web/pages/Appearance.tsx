@@ -5,7 +5,6 @@ import { MAX_CUSTOM_THEMES } from '../../shared/theme/schema';
 import { resolveTheme, type ThemeEntry } from '../../shared/theme/model';
 import { api, ApiError, friendlyError } from '../api';
 import { ConfirmAction } from '../components/ConfirmAction';
-import { PageHeader } from '../components/PageHeader';
 import type { ColorMode } from '../theme/storage';
 import { downloadText, exportFileName, exportThemeJson, readThemeFile } from '../theme/themeFile';
 import { useTheme } from '../theme/ThemeProvider';
@@ -30,6 +29,7 @@ function Preview({ entry }: { entry: ThemeEntry }) {
   );
 }
 
+/** The Appearance tab of Settings: the theme picker, theme creator, and light or dark. */
 export function Appearance() {
   const qc = useQueryClient();
   const { colorMode, setColorMode } = useTheme();
@@ -74,11 +74,9 @@ export function Appearance() {
 
   return (
     <>
-      <PageHeader
-        kicker="Settings"
-        title="Appearance"
-        lede="The theme applies to everyone who signs in, and to the sign-in page. Each person can still choose light or dark for themselves."
-      />
+      <p className="muted">
+        The theme applies to everyone who signs in, and to the sign-in page. Each person can still choose light or dark for themselves.
+      </p>
       <p className="visually-hidden" role="status">
         {notice}
       </p>
@@ -87,7 +85,7 @@ export function Appearance() {
           {error}
         </p>
       )}
-      <section className="panel" aria-labelledby="appearance-theme">
+      <section className="settings-group" aria-labelledby="appearance-theme">
         <h2 id="appearance-theme">Theme</h2>
         {themes.isError && (
           <p className="error" role="alert">
@@ -174,7 +172,7 @@ export function Appearance() {
         />
       )}
 
-      <section className="panel" aria-labelledby="appearance-mode">
+      <section className="settings-group" aria-labelledby="appearance-mode">
         <h2 id="appearance-mode">Light or dark</h2>
         <fieldset className="mode-choice">
           <legend className="visually-hidden">Light or dark</legend>

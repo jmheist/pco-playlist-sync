@@ -6,16 +6,16 @@ A theme sets the colours, fonts, corner style and logo of the whole app, includi
 
 ## Choose a theme
 
-1. Sign in and open **Settings**, then the **Appearance** tab and **Change the appearance**.
+1. Sign in and open **Settings**, then the **Appearance** tab.
 2. Under **Theme**, find the one you want and choose **Use this theme**. It changes for everyone right away. The one in use says "In use".
 
 ## Light or dark
 
-Each person chooses this for themselves, in this browser only. Use **Light or dark** at the bottom of any page, or on the Appearance page: **Match my computer**, **Light** or **Dark**. Every theme has both a light and a dark look.
+Each person chooses this for themselves, in this browser only. Use **Light or dark** at the bottom of any page, or on the **Appearance** tab: **Match my computer**, **Light** or **Dark**. Every theme has both a light and a dark look.
 
 ## Make your own theme
 
-On the Appearance page choose **Create a theme**. Nothing changes for anyone until you choose **Use this theme**.
+On the **Appearance** tab choose **Create a theme**. Nothing changes for anyone until you choose **Use this theme**.
 
 - **Name.** Up to 40 characters. You can keep up to 20 of your own themes.
 - **Logo.** Optional. Choose a picture for light backgrounds, and, if you like, another for dark backgrounds (the top bar and dark mode). Without a logo, the app's own mark is shown. A logo is a PNG, JPEG, WebP or SVG picture of at most 256 KB. It is stored inside the app, never loaded from the internet.
@@ -33,7 +33,7 @@ If two colours are too close together, a warning appears under the colours, for 
 ## Export, share and import
 
 - **Export** (on a theme's card, or in the creator) downloads a small file ending in `.pco-theme.json`.
-- Send that file to another church or install. They choose **Import a theme file…** on the Appearance page, and the theme appears in their list. It is not switched on until they choose it.
+- Send that file to another church or install. They choose **Import a theme file…** on the **Appearance** tab, and the theme appears in their list. It is not switched on until they choose it.
 - The app only accepts files in this exact format and refuses anything else. Nothing in the file can run; it holds colours, font names, a corner style and a picture.
 
 ## Upgrading and rolling back
