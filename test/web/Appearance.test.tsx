@@ -40,9 +40,10 @@ describe('Appearance', () => {
   it('lists the themes and marks the one in use', async () => {
     setup();
     await screen.findByRole('heading', { name: 'Youth Night' });
-    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
-    expect(within(card('Default')).getByText('Built in · in use')).toBeInTheDocument();
-    expect(within(card('Cornerstone Worship')).getByText('Built in')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Theme' })).toBeInTheDocument();
+    expect(within(card('Default')).getByText('In use')).toBeInTheDocument();
+    expect(within(card('Default')).queryByText(/built in/i)).toBeNull();
+    expect(within(card('Cornerstone Worship')).queryByText(/built in|yours|in use/i)).toBeNull();
     expect(within(card('Youth Night')).getByText('Yours')).toBeInTheDocument();
     expect(within(card('Default')).queryByRole('button', { name: 'Use this theme' })).toBeNull();
     expect(within(card('Cornerstone Worship')).queryByRole('button', { name: 'Delete' })).toBeNull();
@@ -139,11 +140,11 @@ describe('Appearance', () => {
     expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
   });
 
-  it('has exactly one level-1 heading with the creator open', async () => {
+  it('adds no level-1 heading of its own (it sits inside Settings) with the creator open', async () => {
     setup();
     await screen.findByRole('heading', { name: 'Youth Night' });
     await userEvent.click(screen.getByRole('button', { name: 'Create a theme' }));
     expect(screen.getByRole('heading', { name: 'New theme' })).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
   });
 });

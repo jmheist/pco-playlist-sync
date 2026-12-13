@@ -944,8 +944,14 @@ button:disabled {
   padding: 1.5rem 1.5rem 1.25rem;
   margin: 1.5rem 0;
 }
-.panel > h2 {
+.panel > h2,
+.settings-group > h2 {
   font-size: 1.3rem;
+}
+/* A second heading inside one panel (a tab holding two sections), and grouped sections within a panel. */
+.panel > h2.panel-subhead,
+.settings-group + .settings-group {
+  margin-top: 2rem;
 }
 .empty {
   padding: 2rem 1.25rem;

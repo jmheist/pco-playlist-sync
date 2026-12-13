@@ -19,7 +19,16 @@ test('settings: one section at a time, and the address remembers the tab', async
   await expect(page.getByRole('tab', { name: 'API keys', selected: true })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Appearance' }).click();
-  await page.getByRole('link', { name: 'Change the appearance' }).click();
-  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  await expect(page).toHaveURL(/\/settings\?tab=appearance$/);
+  await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Cornerstone Worship' })).toBeVisible();
+
+  // The old Appearance address still works: it opens this tab.
+  await page.goto('/settings/appearance');
+  await expect(page).toHaveURL(/\/settings\?tab=appearance$/);
+  await expect(page.getByRole('tab', { name: 'Appearance', selected: true })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Backups and version' }).click();
+  await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Version and updates' })).toBeVisible();
   await context.close();
 });

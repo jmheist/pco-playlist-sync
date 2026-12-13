@@ -9,7 +9,7 @@ test('themes: choose Cornerstone, keep it across a reload with no server answer,
   const context = await browser.newContext({ baseURL: app.url, storageState: seeded.storageState });
   const page = await context.newPage();
 
-  await page.goto('/settings/appearance');
+  await page.goto('/settings?tab=appearance');
   const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Cornerstone Worship' }) });
   await card.getByRole('button', { name: 'Use this theme' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Theme in use: Cornerstone Worship.' })).toBeAttached();
@@ -39,7 +39,7 @@ test('themes: a new theme exports as a theme file', async ({ app, browser }) => 
   const context = await browser.newContext({ baseURL: app.url, storageState: seeded.storageState });
   const page = await context.newPage();
 
-  await page.goto('/settings/appearance');
+  await page.goto('/settings?tab=appearance');
   await page.getByRole('button', { name: 'Create a theme' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Winter Retreat');
   const download = page.waitForEvent('download');

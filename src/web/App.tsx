@@ -7,7 +7,6 @@ import { Footer } from './components/Footer';
 import { Nav } from './components/Nav';
 import { PageHeader } from './components/PageHeader';
 import { AcceptInvite } from './pages/AcceptInvite';
-import { Appearance } from './pages/Appearance';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
 import { Logs } from './pages/Logs';
@@ -133,7 +132,7 @@ export function App() {
           <Route path="logs" element={<Logs />} />
           <Route path="users" element={<Users />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="settings/appearance" element={<Appearance />} />
+          <Route path="settings/appearance" element={<Navigate to="/settings?tab=appearance" replace />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

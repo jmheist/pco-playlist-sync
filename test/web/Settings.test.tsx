@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from '../../src/web/browser';
 import { restartPolling, Settings } from '../../src/web/pages/Settings';
+import { BUILTIN_THEMES } from '../../src/shared/theme/builtins';
 import { admin, owner } from './fixtures';
 import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
 import { useLocation } from 'react-router';
@@ -34,6 +35,8 @@ function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof adm
     'GET /api/api-keys': [],
     'GET /api/backups': backups,
     'GET /api/updates': { current: '1.2.0', channel: 'stable', update: null },
+    'GET /api/themes': { activeId: 'default', themes: BUILTIN_THEMES },
+    'GET /api/theme': BUILTIN_THEMES[0]!,
     ...extra,
   } as Record<string, Handler | object>);
 }
@@ -211,21 +214,23 @@ describe('Settings', () => {
     expect(healthCalls).toBeGreaterThanOrEqual(3);
   });
 
-  it('shows the version and an available update', async () => {
+  it('shows the version and an available update on the Backups and version tab', async () => {
     base({
       'GET /api/updates': { current: '1.2.0', channel: 'stable', update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } },
     });
-    renderWithProviders(<Settings />, { route: '/settings?tab=version' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
     expect(await screen.findByText(/1\.3\.0 is available/)).toBeInTheDocument();
     const section = screen.getByRole('tabpanel');
+    expect(within(section).getByRole('heading', { name: 'Backups' })).toBeInTheDocument();
     expect(within(section).getByRole('heading', { name: 'Version and updates' })).toBeInTheDocument();
-    expect(within(section).getByText('1.2.0')).toBeInTheDocument();
+    // 1.2.0 shows twice on this tab: the backup's app version and the running version.
+    expect(within(section).getAllByText('1.2.0')).toHaveLength(2);
     expect(screen.getByRole('link', { name: /Release notes/ })).toHaveAttribute('href', 'https://github.com/x/y/releases/tag/v1.3.0');
   });
 });
 
 describe('Settings: tabs', () => {
-  const names = ['Sync and matching', 'Appearance', 'API keys', 'Password', 'Backups', 'Version'];
+  const names = ['Sync and matching', 'Appearance', 'API keys', 'Password', 'Backups and version'];
 
   it('lists the tabs in order, opens Sync and matching, and renders only that panel', async () => {
     base();
@@ -243,8 +248,8 @@ describe('Settings: tabs', () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-    expect(panels).toHaveLength(6);
-    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
+    expect(panels).toHaveLength(5);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(5);
     for (const tab of screen.getAllByRole('tab')) {
       const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
       expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
@@ -258,9 +263,9 @@ describe('Settings: tabs', () => {
     const spy = vi.fn();
     Element.prototype.scrollIntoView = spy;
     try {
-      renderWithProviders(<Settings />, { route: '/settings?tab=version' });
+      renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
       expect(spy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
-      expect(spy.mock.contexts[0]).toBe(screen.getByRole('tab', { name: 'Version' }));
+      expect(spy.mock.contexts[0]).toBe(screen.getByRole('tab', { name: 'Backups and version' }));
     } finally {
       // @ts-expect-error jsdom has no scrollIntoView
       delete Element.prototype.scrollIntoView;
@@ -275,11 +280,15 @@ describe('Settings: tabs', () => {
     expect(screen.queryByLabelText('Skip plans in every playlist whose title contains')).not.toBeInTheDocument();
   });
 
-  it('shows the Appearance panel with its link', () => {
+  it('shows the theme picker right in the Appearance tab, with no link to another page', async () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=appearance' });
-    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change the appearance' })).toHaveAttribute('href', '/settings/appearance');
+    const panel = screen.getByRole('tabpanel');
+    expect(await within(panel).findByRole('heading', { name: 'Cornerstone Worship' })).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Theme' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Create a theme' })).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Light or dark' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Change the appearance' })).toBeNull();
   });
 
   it('falls back to Sync and matching for an unknown tab', async () => {
@@ -297,11 +306,11 @@ describe('Settings: tabs', () => {
     expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveFocus();
     await userEvent.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: 'Version' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Backups and version' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowLeft}');
-    expect(screen.getByRole('tab', { name: 'Version' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Backups and version' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Home}');
     expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveFocus();
   });
@@ -315,7 +324,7 @@ describe('Settings: tabs', () => {
       </>,
       { route: '/settings' },
     );
-    await userEvent.click(screen.getByRole('tab', { name: 'Backups' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Backups and version' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=backups');
     await userEvent.click(screen.getByRole('tab', { name: 'Sync and matching' }));
     expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings$/);

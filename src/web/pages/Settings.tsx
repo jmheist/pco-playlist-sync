@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { Appearance } from './Appearance';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
@@ -552,8 +553,7 @@ const TABS = [
   { key: 'appearance', label: 'Appearance' },
   { key: 'keys', label: 'API keys' },
   { key: 'password', label: 'Password' },
-  { key: 'backups', label: 'Backups' },
-  { key: 'version', label: 'Version' },
+  { key: 'backups', label: 'Backups and version' },
 ];
 
 export function Settings() {
@@ -566,15 +566,7 @@ export function Settings() {
         {(current) => {
           switch (current) {
             case 'appearance':
-              return (
-                <>
-                  <h2>Appearance</h2>
-                  <p>Theme, logo, and light or dark.</p>
-                  <p>
-                    <Link to="/settings/appearance">Change the appearance</Link>
-                  </p>
-                </>
-              );
+              return <Appearance />;
             case 'keys':
               return (
                 <>
@@ -594,12 +586,7 @@ export function Settings() {
                 <>
                   <h2>Backups</h2>
                   <Backups isOwner={me.data?.role === 'owner'} />
-                </>
-              );
-            case 'version':
-              return (
-                <>
-                  <h2>Version and updates</h2>
+                  <h2 className="panel-subhead">Version and updates</h2>
                   <Version />
                 </>
               );

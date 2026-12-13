@@ -88,7 +88,7 @@ From the command line. This always works, even if nobody can sign in:
 
 3. Make sure `PPS_VERSION` in `.env` names a version that works with the restored database (normally the one you ran when the backup was taken).
 
-If the owner can still sign in while the newer version runs, the **Backups** tab in **Settings** also lists the backups and can restore one with a button. The app saves a safety backup of the current data first.
+If the owner can still sign in while the newer version runs, the **Backups and version** tab in **Settings** also lists the backups and can restore one with a button. The app saves a safety backup of the current data first.
 
 ### Forgot the owner's password
 
