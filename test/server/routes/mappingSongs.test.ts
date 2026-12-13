@@ -103,8 +103,13 @@ describe('GET /api/mappings/:id/songs', () => {
     await post('/api/review/choose', { songId: '1', arrangementId: null, trackId: 'alt1' });
     await post('/api/review/choose', { songId: '2', arrangementId: null, trackId: 'hymn-clean' });
     for (const id of ['alt1', 'hymn-clean']) sp.state.catalog.find((t) => t.id === id)!.explicit = true;
-    // Syncs reuse what is known; the overnight check is what notices a track turning explicit. Simulate it having run.
-    db.$client.prepare("DELETE FROM settings WHERE key = 'trackCache'").run();
+    // Syncs reuse what is known; the overnight check is what notices a track turning explicit. Record what it would.
+    const stored = JSON.parse((db.$client.prepare("SELECT value_json AS v FROM settings WHERE key = 'trackCache'").get() as { v: string }).v) as Record<
+      string,
+      { track: { explicit: boolean } }
+    >;
+    for (const id of ['alt1', 'hymn-clean']) stored[id]!.track.explicit = true;
+    db.$client.prepare("UPDATE settings SET value_json = ? WHERE key = 'trackCache'").run(JSON.stringify(stored));
     await post('/api/sync/all');
     const songs = await songsOf(m.id);
     // Song 1 falls back to its clean PCO link; song 2 has no clean option and is left off.

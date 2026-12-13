@@ -455,19 +455,28 @@ describe('the track cache', () => {
     expect(getTracks).not.toHaveBeenCalled();
   });
 
+  it('marks the tracks a sync serves with usedAt, but not search candidates', async () => {
+    const withClock = { ...ctx, now: () => T0 };
+    ctx.trackCache.set('lnk', at(track('lnk'), T0.getTime() - 3 * DAY));
+    ctx.trackCache.set('cand', at(track('cand'), T0.getTime() - 3 * DAY));
+    await resolveSong(withClock, song({ links: [spLink('lnk')] }));
+    expect(ctx.trackCache.get('lnk')?.usedAt).toBe(T0.getTime());
+    expect(ctx.trackCache.get('cand')?.usedAt).toBeUndefined();
+  });
+
   it('asks Spotify for an id that is not cached and records it with the time checked', async () => {
     addCat(track('lnk'));
     const withClock = { ...ctx, now: () => T0 };
     await resolveSong(withClock, song({ links: [spLink('lnk')] }));
     expect(getTracks).toHaveBeenCalledTimes(1);
-    expect(ctx.trackCache.get('lnk')).toEqual(at(track('lnk'), T0.getTime()));
+    expect(ctx.trackCache.get('lnk')).toEqual({ ...at(track('lnk'), T0.getTime()), usedAt: T0.getTime() });
   });
 
   it('records a 404 as null and does not ask again', async () => {
     searchResults = [track('good')];
     const withClock = { ...ctx, now: () => T0 };
     await resolveSong(withClock, song({ links: [spLink('gone')] }));
-    expect(ctx.trackCache.get('gone')).toEqual(at(null, T0.getTime()));
+    expect(ctx.trackCache.get('gone')).toEqual({ ...at(null, T0.getTime()), usedAt: T0.getTime() });
     getTracks.mockClear();
     await resolveSong(withClock, song({ links: [spLink('gone')] }));
     expect(getTracks).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import { SpotifyUnavailableError } from '../spotify/auth.js';
-import { trackIdsInUse } from '../matching/trackStore.js';
+import { idsInUse } from '../matching/trackStore.js';
 import { localDay } from '../planning/setlist.js';
 import type { SyncCtx } from './desired.js';
 
@@ -33,16 +33,20 @@ export async function refreshTracksIfDue(ctx: SyncCtx): Promise<void> {
   if (localHour(now, zone) < START_HOUR || ctx.settings.get('trackRefreshDate') === today) return;
 
   const sleep = ctx.sleep ?? defaultSleep;
-  const due = trackIdsInUse(ctx.db)
-    .map((id) => ({ id, checkedAt: ctx.trackCache.get(id)?.checkedAt ?? 0 }))
+  const inUse = idsInUse(ctx.db, ctx.trackCache, now.getTime()).map((id) => ({ id, checkedAt: ctx.trackCache.get(id)?.checkedAt ?? 0 }));
+  const doneToday = inUse.filter((e) => localDay(new Date(e.checkedAt), zone) === today).length;
+  const due = inUse
     .filter((e) => localDay(new Date(e.checkedAt), zone) !== today) // already checked today (an earlier run got further)
     .sort((a, b) => a.checkedAt - b.checkedAt || (a.id < b.id ? -1 : 1))
-    .slice(0, MAX_NIGHTLY_CHECKS);
+    .slice(0, Math.max(0, MAX_NIGHTLY_CHECKS - doneToday)); // the cap is for the night, not the run
   try {
     for (const [i, { id }] of due.entries()) {
       if (i > 0) await sleep(CHECK_SPACING_MS);
       const [t] = await ctx.spotify.getTracks([id]);
-      ctx.trackCache.set(id, { track: t ?? null, checkedAt: ctx.now().getTime() });
+      const old = ctx.trackCache.get(id);
+      // A 404 never replaces a track we know: it keeps its old checkedAt and is tried again later.
+      if (!t && old?.track) continue;
+      ctx.trackCache.set(id, { ...old, track: t ?? null, checkedAt: ctx.now().getTime() });
     }
   } catch (e) {
     const why = e instanceof SpotifyUnavailableError ? 'Spotify is rate limiting or unavailable' : 'an error';

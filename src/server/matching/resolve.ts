@@ -102,11 +102,16 @@ export function pcoSpotifyTrackId(song: Pick<PlanSong, 'links'>): string | null 
 type TrackCtx = { spotify: SpotifyClient; trackCache: TrackCache; now?: () => Date };
 const stamp = (ctx: Pick<TrackCtx, 'now'>): number => (ctx.now ? ctx.now() : new Date()).getTime();
 
+/** How stale `usedAt` may get before a sync stamps it again (keeps the stored cache from changing every run). */
+const USED_STAMP_EVERY_MS = 12 * 60 * 60 * 1000;
+
 /** A cached track (null: Spotify said 404) is used as is; Spotify is asked only for an id not cached yet. */
 async function getTrack(ctx: TrackCtx, id: string): Promise<SpotifyTrack | undefined> {
   const hit = ctx.trackCache.get(id);
-  if (hit) return hit.track ?? undefined;
-  return fetchTrack(ctx, id);
+  const entry = hit ?? (await fetchTrack(ctx, id), ctx.trackCache.get(id)!);
+  const now = stamp(ctx);
+  if (entry.usedAt === undefined || now - entry.usedAt > USED_STAMP_EVERY_MS) entry.usedAt = now; // served to a sync: in use
+  return entry.track ?? undefined;
 }
 
 /** Asks Spotify about a track now and records the answer. */

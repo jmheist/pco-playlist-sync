@@ -3,7 +3,7 @@ import { makeTestDb } from '../../helpers/db.js';
 import { createSettings, type Settings } from '../../../src/server/settings/settings.js';
 import { songMatches } from '../../../src/server/db/schema.js';
 import type { Db } from '../../../src/server/db/client.js';
-import { loadTrackCache, openTrackStore, saveTrackCache, trackIdsInUse } from '../../../src/server/matching/trackStore.js';
+import { idsInUse, loadTrackCache, openTrackStore, saveTrackCache, trackIdsInUse } from '../../../src/server/matching/trackStore.js';
 import type { SpotifyTrack } from '../../../src/shared/types.js';
 
 const DAY = 86_400_000;
@@ -87,5 +87,52 @@ describe('track store', () => {
     match('s3', 'y');
     match('s4', null);
     expect(trackIdsInUse(db).sort()).toEqual(['x', 'y']);
+  });
+
+  it('saving merges with what is stored: the newer check of each id wins, so no write is lost', () => {
+    const sync = openTrackStore(db, settings, () => NOW); // loaded before the click
+    sync.cache.set('a', { track: track('a'), checkedAt: NOW.getTime() - 1000 });
+    sync.cache.set('mine', { track: track('mine'), checkedAt: NOW.getTime() });
+    const click = openTrackStore(db, settings, () => NOW);
+    click.cache.set('a', { track: track('a', { explicit: true }), checkedAt: NOW.getTime() });
+    click.cache.set('theirs', { track: track('theirs'), checkedAt: NOW.getTime() });
+    click.save();
+    sync.save(); // older explicit:false for 'a' must not replace the fresh explicit one
+    const stored = loadTrackCache(settings);
+    expect(stored.get('a')?.track?.explicit).toBe(true);
+    expect(stored.has('mine')).toBe(true);
+    expect(stored.has('theirs')).toBe(true);
+    expect(sync.cache.get('a')?.track?.explicit).toBe(true); // the live map takes the merged result too
+  });
+
+  it('on a tie the entry that is not clean wins; usedAt keeps the larger value', () => {
+    const one = openTrackStore(db, settings, () => NOW);
+    one.cache.set('a', { track: track('a', { explicit: true }), checkedAt: NOW.getTime(), usedAt: NOW.getTime() - 5000 });
+    one.save();
+    const two = openTrackStore(db, settings, () => NOW);
+    two.cache.set('a', { track: track('a'), checkedAt: NOW.getTime(), usedAt: NOW.getTime() });
+    // two loaded before one saved? simulate by saving a stale map
+    two.save();
+    const a = loadTrackCache(settings).get('a')!;
+    expect(a.track?.explicit).toBe(true);
+    expect(a.usedAt).toBe(NOW.getTime());
+  });
+
+  it('prune keeps entries served to a sync in the last 14 days; trackIdsInUse is unchanged', () => {
+    const cache = loadTrackCache(settings);
+    const old = NOW.getTime() - 40 * DAY;
+    cache.set('served', { track: track('served'), checkedAt: old, usedAt: NOW.getTime() - 13 * DAY });
+    cache.set('longago', { track: track('longago'), checkedAt: old, usedAt: NOW.getTime() - 15 * DAY });
+    saveTrackCache(db, cache, NOW);
+    expect([...loadTrackCache(settings).keys()]).toEqual(['served']);
+  });
+
+  it('idsInUse adds ids served to a sync in the last 14 days to the matched ones', () => {
+    match('s1', 'matched');
+    const cache = loadTrackCache(settings);
+    cache.set('served', { track: track('served'), checkedAt: 0, usedAt: NOW.getTime() - DAY });
+    cache.set('stale', { track: track('stale'), checkedAt: 0, usedAt: NOW.getTime() - 20 * DAY });
+    cache.set('candidate', { track: track('candidate'), checkedAt: 0 });
+    expect(idsInUse(db, cache, NOW.getTime()).sort()).toEqual(['matched', 'served']);
   });
 });

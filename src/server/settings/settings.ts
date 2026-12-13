@@ -44,7 +44,7 @@ export const SETTING_SCHEMAS = {
   /** Themes this app's admins made or imported. Set through the theme routes only. */
   customThemes: z.array(customThemeSchema).max(MAX_CUSTOM_THEMES),
   /** Spotify tracks seen so far, by track id (track null: Spotify answered 404). Kept by the sync, never edited directly. */
-  trackCache: z.record(z.string(), z.object({ track: cachedTrackSchema.nullable(), checkedAt: z.number() })),
+  trackCache: z.record(z.string(), z.object({ track: cachedTrackSchema.nullable(), checkedAt: z.number(), usedAt: z.number().optional() })),
   /** Org-local day (YYYY-MM-DD) the overnight track check last finished. Set by the sync. */
   trackRefreshDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
 };

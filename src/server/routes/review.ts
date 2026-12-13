@@ -178,7 +178,11 @@ export function registerReviewRoutes(app: FastifyInstance, ctx: RouteCtx): void 
       try {
         await chooseMatch({ db, spotify: s.spotify, trackCache: store.cache, now: s.now }, req.actor!, songId, arrangementId, trackId, currentLink);
       } finally {
-        store.save(); // the fresh answer replaces what the cache held (also when it was explicit or missing)
+        try {
+          store.save(); // the fresh answer replaces what the cache held (also when it was explicit or missing)
+        } catch (e) {
+          req.log.warn({ err: e }, 'Could not store the track cache'); // must not hide the error from chooseMatch
+        }
       }
     } catch (e) {
       if (e instanceof ExplicitTrackError) throw new ApiError(400, 'explicit_track', 'Explicit tracks cannot be used');

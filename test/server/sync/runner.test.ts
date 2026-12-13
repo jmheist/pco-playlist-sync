@@ -823,6 +823,53 @@ describe('track checks', () => {
       expect(refreshDate()).toBe('2026-12-10');
     });
 
+    it('also re-checks tracks a sync served through a Planning Center link, but not search candidates', async () => {
+      addPlan('p2', SUN2, ['1']); // linked song: no match row
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(tid('1'))?.usedAt).toBe(clock.getTime());
+      setChecked({ [tid('1')]: clock.getTime() - 5 * DAY });
+      db.$client
+        .prepare("UPDATE settings SET value_json = json_insert(value_json, '$.cand', json(?)) WHERE key = 'trackCache'")
+        .run(JSON.stringify({ track: track('cand'), checkedAt: 1 }));
+      sp.state.catalog.push(track('cand'));
+
+      at('2026-12-10T10:00:00Z');
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual([tid('1')]);
+    });
+
+    it('the 150 cap is for the night: what earlier runs refreshed today counts against it', async () => {
+      const ids = Array.from({ length: 160 }, (_, i) => `s${i}`);
+      useTracks(ids);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      at('2026-12-10T10:00:00Z');
+      const base = clock.getTime() - 10 * DAY;
+      const checked = Object.fromEntries(ids.map((id, i) => [tid(id), i < 100 ? clock.getTime() - 1000 : base + i * 1000]));
+      setChecked(checked);
+      sp.state.requests.length = 0;
+      await syncAll(storeCtx(), 'schedule', SYSTEM);
+      expect(lookups()).toEqual(ids.slice(100, 150).map(tid)); // 150 - 100 already done today
+      expect(refreshDate()).toBe('2026-12-10');
+    });
+
+    it('a 404 during the check keeps the cached good track and its old checkedAt', async () => {
+      useTracks(IDS);
+      await syncAll(storeCtx(), 'manual', SYSTEM);
+      const old = clock.getTime() - 5 * DAY;
+      setChecked(Object.fromEntries(IDS.map((id) => [tid(id), old])));
+      const real = plainSpotify();
+      const gone: SpotifyClient = { ...real, getTracks: async (found) => (found[0] === tid('2') ? [] : real.getTracks(found)) }; // Spotify answers 404 for t2
+      at('2026-12-10T10:00:00Z');
+      await syncAll(storeCtx({ spotify: gone }), 'schedule', SYSTEM);
+      const cache = loadTrackCache(createSettings(db));
+      expect(cache.get(tid('2'))).toMatchObject({ checkedAt: old, track: { id: tid('2') } });
+      expect(cache.get(tid('1'))!.checkedAt).toBe(clock.getTime());
+    });
+
     it('a track that turned explicit is updated, no longer used, and the song is flagged', async () => {
       ensureSong('x', false);
       addPlan('p2', SUN2, ['c', 'x']);
