@@ -789,7 +789,7 @@ button:disabled {
   color: var(--bar-ink);
   border-bottom-color: var(--rule);
 }
-/* Page tabs (Logs): same look as the top-bar menu, on the page background. */
+/* Page tabs (Logs, Settings): same look as the top-bar menu, on the page background. */
 .tabs {
   display: flex;
   gap: 0.9rem;

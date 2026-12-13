@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { Fragment, useId, useState, type FormEvent } from 'react';
 import { AUDIT_ACTIONS } from '../../shared/types';
 import { api, friendlyError, type AuditEntry, type AuditFilters, type SyncRun } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { Tabs } from '../components/Tabs';
 import { formatDateTime, plural } from '../format';
 
 const TRIGGERS: Record<string, string> = { schedule: 'Scheduled', manual: 'Manual', api: 'API key' };
@@ -295,67 +295,24 @@ function AuditLog() {
 const TABS = [
   { key: 'runs', label: 'Sync runs' },
   { key: 'audit', label: 'Audit log' },
-] as const;
+];
 
 export function Logs() {
-  const [params, setParams] = useSearchParams();
-  const base = useId();
-  const current = params.get('tab') === 'audit' ? 'audit' : 'runs';
-  const index = TABS.findIndex((t) => t.key === current);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const select = (i: number, focus = false) => {
-    const key = TABS[i]!.key;
-    setParams(key === 'runs' ? {} : { tab: key }, { replace: true });
-    if (focus) tabRefs.current[i]?.focus();
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const last = TABS.length - 1;
-    const next =
-      e.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
-      : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
-      : e.key === 'Home' ? 0
-      : e.key === 'End' ? last
-      : null;
-    if (next === null) return;
-    e.preventDefault();
-    select(next, true);
-  };
-
   return (
     <>
       <PageHeader kicker="Activity" title="Logs" />
-      <div className="tabs" role="tablist" aria-label="Logs">
-        {TABS.map((t, i) => (
-          <button
-            key={t.key}
-            ref={(el) => {
-              tabRefs.current[i] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`${base}-tab-${t.key}`}
-            aria-selected={i === index}
-            aria-controls={`${base}-panel`}
-            tabIndex={i === index ? 0 : -1}
-            className="tab"
-            onClick={() => select(i)}
-            onKeyDown={onKeyDown}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <section className="panel" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current}`}>
-        {current === 'runs' ? (
-          <SyncRuns />
-        ) : (
-          <>
-            <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set in Settings.</p>
-            <AuditLog />
-          </>
-        )}
-      </section>
+      <Tabs label="Logs" tabs={TABS}>
+        {(current) =>
+          current === 'runs' ? (
+            <SyncRuns />
+          ) : (
+            <>
+              <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set in Settings.</p>
+              <AuditLog />
+            </>
+          )
+        }
+      </Tabs>
     </>
   );
 }

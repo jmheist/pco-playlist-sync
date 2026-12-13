@@ -8,7 +8,7 @@ never adds an explicit track.
 
 ## Authentication
 
-1. In the web UI go to **Settings → API keys**, then **Create key**. Give it a name such as "Companion".
+1. In the web UI go to **Settings**, then the **API keys** tab, then **Create key**. Give it a name such as "Companion".
 2. Copy the key (it starts with `pps_`). **It is shown only once.** Only a hash is stored. If you lose the key,
    revoke it and create a new one.
 3. Send the key on every request in the `X-API-Key` header.

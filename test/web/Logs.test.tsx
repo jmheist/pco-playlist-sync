@@ -168,6 +168,27 @@ describe('Logs', () => {
       expect(screen.getByTestId('loc')).not.toHaveTextContent('tab=');
     });
 
+    it('keeps other query parameters when switching tabs', async () => {
+      base();
+      renderWithProviders(
+        <>
+          <Logs />
+          <Loc />
+        </>,
+        { route: '/logs?foo=bar' },
+      );
+      await userEvent.click(screen.getByRole('tab', { name: 'Audit log' }));
+      expect(screen.getByTestId('loc')).toHaveTextContent('/logs?foo=bar&tab=audit');
+      await userEvent.click(screen.getByRole('tab', { name: 'Sync runs' }));
+      expect(screen.getByTestId('loc')).toHaveTextContent(/^\/logs\?foo=bar$/);
+    });
+
+    it('makes the tab panel focusable', async () => {
+      base();
+      renderWithProviders(<Logs />, { route: '/logs' });
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('tabindex', '0');
+    });
+
     it('moves between tabs with the arrow keys, Home and End', async () => {
       base();
       renderWithProviders(<Logs />, { route: '/logs' });

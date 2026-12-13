@@ -20,7 +20,7 @@ An empty plan never empties a playlist. If next week's plan has no songs yet, th
 
 A setlist or Plans playlist's name can include `{plan-title}` and `{plan-date}` (for a Plans playlist they come from its first plan). For example, `{plan-title} – Event Setlist` becomes "Night of Prayer – Event Setlist", and a setlist is renamed on Spotify each time it moves to a new plan. A plan with no title uses its date, for example "Dec 20". Songbooks cover many plans, so they can't use these.
 
-Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
+Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** (the **Sync and matching** tab) for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
 
 ### Checking songs
 
@@ -123,7 +123,7 @@ These are environment variables in the `.env` file next to `compose.yaml`. Most 
 | `PORT` | `8888` | The port **inside** the container. Leave this alone and use `PPS_PORT`. |
 | `DATA_DIR` | `/data` | Where the app keeps its data inside the container. Leave this alone. |
 
-Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**.
+Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**, on the **Sync and matching** tab.
 
 ### HTTPS
 
