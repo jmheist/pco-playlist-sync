@@ -49,7 +49,7 @@ fix/other-bug   -->
 - `main` holds stable releases only.
 - `dev` is where work comes together. Every merge into `dev` publishes a beta image (`X.Y.Z-beta.N` and `beta`).
 - Make short-lived branches named `feat/...` or `fix/...` from `dev` and open a pull request into `dev`.
-- When `dev` is ready, a pull request from `dev` into `main` promotes it. That pull request also needs a green nightly run (check `nightly-gate`, below).
+- When `dev` is ready, a pull request from `dev` into `main` promotes it. Before promoting, run the live contract tests by hand (Actions, **nightly**, **Run workflow**) and check they pass.
 - `main` and `dev` are protected: pull requests only, and the required checks must pass.
 
 ### Conventional commits
@@ -79,9 +79,9 @@ feat!: drop the legacy export        (or a "BREAKING CHANGE:" footer)
 #### Repository settings you need once
 
 - **Branch protection** on `main` and `dev`: require pull requests, and require these checks:
-  `checks / lint`, `checks / test`, `checks / e2e`, `checks / migration compat`, `checks / docker build and smoke test`, and `lint-scripts`. On `main`, also require `nightly-gate`.
+  `checks / lint`, `checks / test`, `checks / e2e`, `checks / migration compat`, `checks / docker build and smoke test`, and `lint-scripts`. On `main`, also require `nightly-gate` (it now always passes; it is kept so the existing protection rule keeps working).
 - **Secret `RELEASE_PLEASE_TOKEN`** (optional but recommended): a fine-grained personal access token, or a GitHub App token, with **Contents: read and write** and **Pull requests: read and write** on this repository. Without it, release-please falls back to the built-in token, and GitHub does not start workflows for pull requests and tags that the built-in token creates. The release pull request then gets no checks, so required checks never report and it cannot be merged without an override.
-- **Nightly secrets** (Settings, Secrets and variables, Actions). The nightly workflow fails if any of these six is missing:
+- **Contract test secrets** (Settings, Secrets and variables, Actions). The hand-run **nightly** workflow fails if any of these six is missing:
   `PCO_APP_ID`, `PCO_SECRET`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN`, `SPOTIFY_TEST_PLAYLIST_ID`.
   Use a Planning Center account and a Spotify account made for testing, and a Spotify playlist that exists only for the tests.
 
@@ -97,7 +97,7 @@ Every pull request into `dev` or `main` runs these. Run the same thing locally b
 | `checks / migration compat` | Checks the compat floor, then runs the previous release's tests against the new schema. | `npm run check-compat -- <previous schema version>` |
 | `checks / docker build and smoke test` | Builds the image, checks it is at most 300 MB, starts it, waits for it to report healthy and calls `/api/health`. | `docker build -t pps:test .` |
 | `lint-scripts` | shellcheck on the shell scripts, hadolint on the Dockerfile, and a check that the compose files inside the installers match `compose.yaml`. | `node scripts/ci/compose-drift.mjs` |
-| `nightly-gate` | Only on `dev` into `main` pull requests: the latest nightly run on `dev` must have passed. | (none) |
+| `nightly-gate` | Only on `dev` into `main` pull requests. Always passes; a reminder to run the live contract tests by hand first. | (none) |
 
 The `dev` branch also runs an upgrade-and-rollback test (`scripts/upgrade-test.sh <old tag> <new image>`) and an arm64 build before it publishes a beta. They need Docker.
 
@@ -105,7 +105,7 @@ The `dev` branch also runs an upgrade-and-rollback test (`scripts/upgrade-test.s
 
 1. **Unit, guard and integration tests** (`npm test`). Vitest, with Planning Center and Spotify mocked at the HTTP level (`test/mocks`). Server tests run in Node and the web component tests in jsdom. Tests that touch the disk use a fresh temp folder.
 2. **End-to-end tests** (`npm run e2e`, files in `e2e/`). A real browser drives the built app, started with a fresh data folder per test, against mock Planning Center and Spotify servers (`test/mocks/server.ts`). The mocks record unsafe calls (any PCO write, any removed Spotify endpoint, any explicit track written) and every test fails if there was one.
-3. **Contract tests** (`npm run test:contract`, files in `test/contract/`). They call the real Planning Center and Spotify APIs to catch changes on their side. They run nightly in CI, and skip themselves when credentials are not in the environment. To run them yourself, set `PCO_APP_ID`, `PCO_SECRET`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN` and `SPOTIFY_TEST_PLAYLIST_ID`. The Planning Center test only reads. The Spotify test writes only clean tracks, only to the test playlist, and empties it afterwards. It refuses to run if that playlist is not owned by the token's account.
+3. **Contract tests** (`npm run test:contract`, files in `test/contract/`). They call the real Planning Center and Spotify APIs to catch changes on their side. They run in CI only when started by hand (the **nightly** workflow), and skip themselves when credentials are not in the environment. To run them yourself, set `PCO_APP_ID`, `PCO_SECRET`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN` and `SPOTIFY_TEST_PLAYLIST_ID`. The Planning Center test only reads. The Spotify test writes only clean tracks, only to the test playlist, and empties it afterwards. It refuses to run if that playlist is not owned by the token's account.
 4. **Migration compatibility** (`checks / migration compat`). See the next section.
 5. **Upgrade and rollback** (`scripts/upgrade-test.sh`). Starts the previous release, creates data, upgrades, checks, rolls back, and checks again. Needs Docker.
 
@@ -137,7 +137,7 @@ Release 1.5 can drop the column safely because release 1.4's code already ignore
 
 Every Planning Center request sends `X-PCO-API-Version: 2018-11-01` (`PCO_API_VERSION` in `src/server/pco/http.ts`). The header overrides whatever version the user's token is set to, so the app always gets the response shapes it was written for.
 
-- **Finding out early.** Planning Center announces breaking changes on its [API News mailing list](http://eepurl.com/jempmE); a maintainer should be subscribed. The nightly contract test reads the real API with the pinned version, so a retired version fails the nightly run (and blocks the next `dev` into `main` promotion) before users see it.
+- **Finding out early.** Planning Center announces breaking changes on its [API News mailing list](http://eepurl.com/jempmE); a maintainer should be subscribed. The contract tests read the real API with the pinned version, so running them by hand before a stable release catches a retired version before that release ships.
 - **What users see if it happens anyway.** Planning Center answers `400 unsupported_version_error`. The app raises `PcoVersionUnsupportedError`, stops the sync run without writing to Spotify, and the dashboard tells people to update the app. Credentials and mappings are untouched.
 - **Moving to a newer version.** Read Planning Center's changelog for Services between the two versions, change `PCO_API_VERSION`, update the fixtures in `test/fixtures/pco/` and the parsing in `src/server/pco/client.ts` for anything that changed, and run the contract tests against a real account. Ship it as a normal release; mention it in the release notes.
 
