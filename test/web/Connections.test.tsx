@@ -30,6 +30,46 @@ describe('Connections tab', () => {
     expect(screen.queryByText(/secret/i)).not.toBeInTheDocument();
   });
 
+  it('never shows a saved secret, even with the forms open', async () => {
+    const withSecret = { ...conns, spotify: { ...conns.spotify, clientSecret: 'TOPSECRET-VALUE' }, pco: { ...conns.pco, secret: 'TOPSECRET-VALUE' } };
+    mockApi({ 'GET /api/connections': withSecret });
+    const { container } = renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change app keys' }));
+    expect(container.innerHTML).not.toContain('TOPSECRET-VALUE');
+    for (const input of container.querySelectorAll('input')) expect((input as HTMLInputElement).value).toBe('');
+  });
+
+  it('has one heading per section, no duplicate status text, and warns about a new client ID', async () => {
+    mockApi({ 'GET /api/connections': conns });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change app keys' }));
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Planning Center', 'Spotify']);
+    expect(screen.getAllByText(/Connected to Cornerstone Church/)).toHaveLength(1);
+    expect(screen.getByText('Saving a different client ID signs you out of Spotify until you sign in again.')).toBeInTheDocument();
+  });
+
+  it('warns when Planning Center has retired its API version', async () => {
+    mockApi({ 'GET /api/connections': { ...conns, pco: { ...conns.pco, versionUnsupported: true } } });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/retired the version of its API/);
+  });
+
+  it('prefers the saved message over a stale reconnect warning', async () => {
+    mockApi({
+      'GET /api/connections': { ...conns, pco: { ...conns.pco, needsReconnect: true } },
+      'PUT /api/connections/pco': { connected: true, orgName: 'Cornerstone Church', timeZone: 'America/Chicago' },
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
+    await userEvent.type(screen.getByLabelText('Client ID'), 'a');
+    await userEvent.type(screen.getByLabelText('Secret'), 'b');
+    await userEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByText('Saved. Connected to Cornerstone Church.')).toBeInTheDocument();
+    expect(screen.queryByText(/no longer work/)).not.toBeInTheDocument();
+  });
+
   it('changes the Planning Center keys', async () => {
     const calls = mockApi({
       'GET /api/connections': conns,
@@ -97,20 +137,20 @@ describe('Connections tab', () => {
     });
     renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
     await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel Planning Center change' }));
     expect(screen.queryByRole('button', { name: 'Test and save' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change app keys' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel Spotify change' }));
     expect(screen.queryByRole('button', { name: 'Save app details' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel Spotify change' }));
     expect(screen.getByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change keys' })).toBeInTheDocument();
     // Cancel also works on the paste-the-address step.
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     await userEvent.click(screen.getByRole('button', { name: 'Sign in to Spotify' }));
     await userEvent.click(await screen.findByLabelText('Paste the address you landed on'));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel Spotify change' }));
     expect(screen.getByRole('button', { name: 'Change app keys' })).toBeInTheDocument();
     expect(calls.filter((c) => c.method !== 'GET').map((c) => c.path)).toEqual(['/api/connections/spotify/start']);
   });

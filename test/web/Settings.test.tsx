@@ -32,6 +32,19 @@ function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof adm
   return mockApi({
     'GET /api/auth/me': me,
     'GET /api/settings': settings,
+    'GET /api/connections': {
+      pco: { connected: true, orgName: 'Cornerstone', needsReconnect: false, versionUnsupported: false, tokenPageUrl: 'https://example.com/t' },
+      spotify: {
+        appConfigured: true,
+        connected: true,
+        displayName: 'Worship',
+        clientId: 'cid',
+        needsReconnect: false,
+        premiumRequired: false,
+        redirectUri: 'http://127.0.0.1:3000/cb',
+        mode: 'paste',
+      },
+    },
     'GET /api/api-keys': [],
     'GET /api/backups': backups,
     'GET /api/updates': { current: '1.2.0', channel: 'stable', update: null },

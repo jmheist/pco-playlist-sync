@@ -45,20 +45,28 @@ export function Connections() {
     <>
       <section className="settings-group">
         <h2>Planning Center</h2>
-        {pco.needsReconnect ? (
-          <p className="warn">The saved Planning Center credentials no longer work. Enter them again.</p>
-        ) : pcoSaved ? (
+        {pcoSaved ? (
           <p className="ok" role="status">
             {pcoSaved}
           </p>
+        ) : pco.needsReconnect ? (
+          <p className="warn">The saved Planning Center credentials no longer work. Enter them again.</p>
         ) : pco.connected ? (
           <p>Connected{pco.orgName ? ` to ${pco.orgName}` : ''}.</p>
         ) : (
           <p className="muted">Not connected.</p>
         )}
+        {pco.versionUnsupported && (
+          <p className="warn" role="alert">
+            Planning Center has retired the version of its API this release uses, so playlists aren’t being updated. Update the app: in
+            its folder, run <code>docker compose pull && docker compose up -d</code>. You don’t need a new Planning Center token, and
+            nothing needs to be set up again.
+          </p>
+        )}
         {pcoOpen ? (
           <>
             <PcoStep
+              embedded
               conns={conns.data}
               onDone={(r) => {
                 setPcoOpen(false);
@@ -67,7 +75,7 @@ export function Connections() {
               }}
             />
             <div className="actions">
-              <button type="button" className="link" onClick={() => setPcoOpen(false)}>
+              <button type="button" className="link" aria-label="Cancel Planning Center change" onClick={() => setPcoOpen(false)}>
                 Cancel
               </button>
             </div>
@@ -106,7 +114,11 @@ export function Connections() {
         {spotifyForm !== null && (
           <>
             {spotifyForm === 'app' && (
+              <p className="note">Saving a different client ID signs you out of Spotify until you sign in again.</p>
+            )}
+            {spotifyForm === 'app' && (
               <SpotifyAppStep
+                embedded
                 conns={conns.data}
                 onDone={(r) => {
                   refresh();
@@ -116,6 +128,7 @@ export function Connections() {
             )}
             {spotifyForm === 'signin' && (
               <SpotifySignInStep
+                embedded
                 conns={conns.data}
                 returnTo="settings"
                 clearError={clearSpotifyError}
@@ -126,7 +139,7 @@ export function Connections() {
               />
             )}
             <div className="actions">
-              <button type="button" className="link" onClick={() => setSpotifyForm(null)}>
+              <button type="button" className="link" aria-label="Cancel Spotify change" onClick={() => setSpotifyForm(null)}>
                 Cancel
               </button>
             </div>

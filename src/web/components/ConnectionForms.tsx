@@ -29,7 +29,16 @@ export function ErrorText({ error }: { error: unknown }) {
   );
 }
 
-export function PcoStep({ conns, onDone }: { conns: Connections | undefined; onDone: (result: { orgName: string }) => void }) {
+export function PcoStep({
+  conns,
+  onDone,
+  embedded = false,
+}: {
+  conns: Connections | undefined;
+  onDone: (result: { orgName: string }) => void;
+  /** Inside a panel that already has the heading and status lines. */
+  embedded?: boolean;
+}) {
   const [appId, setAppId] = useState('');
   const [secret, setSecret] = useState('');
   const save = useMutation({ mutationFn: () => api.setPco(appId.trim(), secret.trim()), onSuccess: (r) => onDone(r) });
@@ -39,11 +48,13 @@ export function PcoStep({ conns, onDone }: { conns: Connections | undefined; onD
   };
   return (
     <form onSubmit={submit} noValidate>
-      <h2>Planning Center</h2>
-      {conns?.pco.connected && !conns.pco.needsReconnect && (
+      {!embedded && <h2>Planning Center</h2>}
+      {!embedded && conns?.pco.connected && !conns.pco.needsReconnect && (
         <p className="ok">Connected{conns.pco.orgName ? ` to ${conns.pco.orgName}` : ''}. Enter new credentials only to change them.</p>
       )}
-      {conns?.pco.needsReconnect && <p className="warn">The saved Planning Center credentials no longer work. Enter them again.</p>}
+      {!embedded && conns?.pco.needsReconnect && (
+        <p className="warn">The saved Planning Center credentials no longer work. Enter them again.</p>
+      )}
       <p>
         Open{' '}
         {conns?.pco.tokenPageUrl ? (
@@ -75,7 +86,15 @@ export function PcoStep({ conns, onDone }: { conns: Connections | undefined; onD
   );
 }
 
-export function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefined; onDone: (result: { connected: boolean }) => void }) {
+export function SpotifyAppStep({
+  conns,
+  onDone,
+  embedded = false,
+}: {
+  conns: Connections | undefined;
+  onDone: (result: { connected: boolean }) => void;
+  embedded?: boolean;
+}) {
   const redirectUri = conns?.spotify.redirectUri;
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -86,7 +105,7 @@ export function SpotifyAppStep({ conns, onDone }: { conns: Connections | undefin
   };
   return (
     <form onSubmit={submit} noValidate>
-      <h2>Spotify app</h2>
+      {!embedded && <h2>Spotify app</h2>}
       <p className="note">{PREMIUM_NOTE}</p>
       <ol className="instructions">
         <li>
@@ -143,11 +162,13 @@ export function SpotifySignInStep({
   clearError,
   onDone,
   returnTo,
+  embedded = false,
 }: {
   conns: Connections | undefined;
   clearError: () => void;
   onDone: () => void;
   returnTo?: 'setup' | 'settings';
+  embedded?: boolean;
 }) {
   const id = useId();
   const [flow, setFlow] = useState<SpotifyStart | null>(null);
@@ -176,8 +197,8 @@ export function SpotifySignInStep({
 
   return (
     <div>
-      <h2>Spotify sign-in</h2>
-      {conns?.spotify.needsReconnect && <p className="warn">The Spotify sign-in has stopped working. Sign in again.</p>}
+      {!embedded && <h2>Spotify sign-in</h2>}
+      {!embedded && conns?.spotify.needsReconnect && <p className="warn">The Spotify sign-in has stopped working. Sign in again.</p>}
       <p>Sign in with the Spotify account that owns the playlists. The app asks to read and edit your playlists.</p>
       <p className="note">{PREMIUM_NOTE}</p>
       {!flow && conns?.spotify.redirectUri && (

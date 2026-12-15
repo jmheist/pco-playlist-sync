@@ -250,12 +250,13 @@ describe('account guard and return destination', () => {
   it('refuses a different Spotify account while playlists exist', async () => {
     const { settings, auth } = withSettings();
     settings.set('spotifyUserId', 'old-user', { kind: 'system' });
+    secrets.set('spotify.refreshToken', 'old-refresh');
     addMapping();
     mock.state.me = { id: 'new-user', display_name: 'New Person' };
     const err = await finish(auth).catch((e) => e);
     expect(err).toBeInstanceOf(SpotifyAccountMismatchError);
     expect(err.displayName).toBe('New Person');
-    expect(secrets.get('spotify.refreshToken')).toBeNull();
+    expect(secrets.get('spotify.refreshToken')).toBe('old-refresh');
     expect(settings.get('spotifyUserId')).toBe('old-user');
   });
 

@@ -52,6 +52,8 @@ Spotify can end the connection (for example if you change your password or remov
 
 To change the app keys or sign in again later, open **Settings → Connections**.
 
+The app refuses to sign in with a different Spotify account while it has playlists, so they can't end up split across two accounts. To move to another account, delete the playlists in the app first, then sign in with the new account.
+
 ## Tips
 
 - If a sign-in fails with "invalid redirect URI", the address in the Spotify app and the address shown in the wizard are not exactly the same. Check `http` or `https` and the path `/callback`. On plain HTTP the address is always `http://127.0.0.1:8888/callback`, even if you run the app on another port. With an `https://` `PUBLIC_URL`, it is `<PUBLIC_URL>/callback`.
