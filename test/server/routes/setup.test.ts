@@ -307,6 +307,48 @@ describe('Spotify connection', () => {
       expect(bad.headers.location).toBe('/settings?tab=connections&spotifyError=failed');
     });
 
+    describe('return cookie', () => {
+      const cookieOf = (res: { headers: Record<string, unknown> }) => String(res.headers['set-cookie'] ?? '');
+
+      it('start with returnTo settings sets pps_spotify_return, and setup/none clears it', async () => {
+        const t = await direct();
+        const set = cookieOf(await t.start({ returnTo: 'settings' }));
+        expect(set).toContain('pps_spotify_return=settings');
+        expect(set).toContain('HttpOnly');
+        expect(set).toContain('SameSite=Lax');
+        expect(set).toContain('Path=/callback');
+        expect(set).toContain('Max-Age=3600');
+        expect(cookieOf(await t.start({ returnTo: 'setup' }))).toMatch(/pps_spotify_return=;.*Max-Age=0/);
+        expect(cookieOf(await t.start())).toMatch(/pps_spotify_return=;.*Max-Age=0/);
+      });
+
+      it('an unknown or expired state falls back to the cookie, and always clears it', async () => {
+        const t = await direct();
+        const res = await t.app.inject({ method: 'GET', url: '/callback?code=x&state=unknown', headers: { cookie: 'pps_spotify_return=settings' } });
+        expect(res.headers.location).toBe('/settings?tab=connections&spotifyError=failed');
+        expect(cookieOf(res)).toMatch(/pps_spotify_return=;.*Path=\/callback.*Max-Age=0/);
+      });
+
+      it('accepts only the exact values setup/settings from the cookie', async () => {
+        const t = await direct();
+        const odd = await t.app.inject({ method: 'GET', url: '/callback?code=x&state=unknown', headers: { cookie: 'pps_spotify_return=elsewhere' } });
+        expect(odd.headers.location).toBe('/setup?spotifyError=failed');
+        const none = await t.app.inject({ method: 'GET', url: '/callback?code=x&state=unknown' });
+        expect(none.headers.location).toBe('/setup?spotifyError=failed');
+        expect(cookieOf(none)).toContain('Max-Age=0');
+      });
+
+      it('a known state wins over the cookie', async () => {
+        const t = await direct();
+        const res = await t.app.inject({
+          method: 'GET',
+          url: `/callback?code=abc&state=${await t.stateOf({ returnTo: 'setup' })}`,
+          headers: { cookie: 'pps_spotify_return=settings' },
+        });
+        expect(res.headers.location).toBe('/setup');
+      });
+    });
+
     it('reports a different account as spotifyError=account', async () => {
       const t = await direct();
       strand(t);

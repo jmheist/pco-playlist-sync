@@ -58,6 +58,23 @@ beforeEach(() => {
   restartPolling.intervalMs = 5;
 });
 
+describe('Settings: stale Spotify error', () => {
+  it('leaving the Connections tab removes spotifyError and keeps other params', async () => {
+    base();
+    renderWithProviders(
+      <>
+        <Settings />
+        <Loc />
+      </>,
+      { route: '/settings?tab=connections&spotifyError=failed&x=1' },
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=password&x=1'));
+    expect(screen.getByTestId('loc').textContent).not.toContain('spotifyError');
+  });
+});
+
 describe('Settings: skip words', () => {
   it('shows the field with its help, and saving sends skipWords', async () => {
     const calls = base({ 'PATCH /api/settings': { ...settings, skipWords: ['Wedding', 'Funeral'] } });

@@ -43,10 +43,10 @@ export class SpotifyAccountMismatchError extends Error {
 
 export type SpotifyReturnTo = 'setup' | 'settings';
 
-/** Where a failed sign-in was meant to return to (set on errors from completeAuth once the state was recognised). */
-export function returnToOf(e: unknown): SpotifyReturnTo {
+/** Where a failed sign-in was meant to return to, or null when the state was not recognised (unknown or expired). */
+export function returnToOf(e: unknown): SpotifyReturnTo | null {
   const r = (e as { returnTo?: unknown } | null)?.returnTo;
-  return r === 'settings' ? 'settings' : 'setup';
+  return r === 'settings' || r === 'setup' ? r : null;
 }
 
 /** Redirect URI to register with Spotify and send in the authorize request. */
@@ -238,6 +238,12 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
     // exist; nothing is saved.
     const known = settings?.get('spotifyUserId') ?? null;
     if (known && known !== me.id && db.select({ id: mappings.id }).from(mappings).limit(1).get()) {
+      audit(db, {
+        actor,
+        action: 'connection.spotify_refused',
+        targetType: 'spotify',
+        after: { attemptedUserId: me.id, attemptedDisplayName: displayName },
+      });
       throw new SpotifyAccountMismatchError(displayName);
     }
 

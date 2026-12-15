@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   'connection.spotify_app_set',
   'connection.spotify_connected',
   'connection.spotify_broken',
+  'connection.spotify_refused',
+  'connection.pco_refused',
   'mapping.created',
   'mapping.updated',
   'mapping.deleted',

@@ -620,7 +620,7 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
-      <Tabs label="Settings" tabs={TABS} keepMounted>
+      <Tabs label="Settings" tabs={TABS} keepMounted dropOnLeave={{ connections: ['spotifyError'] }}>
         {(current) => {
           switch (current) {
             case 'connections':

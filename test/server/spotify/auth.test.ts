@@ -260,6 +260,17 @@ describe('account guard and return destination', () => {
     expect(settings.get('spotifyUserId')).toBe('old-user');
   });
 
+  it('audits a refused account switch', async () => {
+    const { settings, auth } = withSettings();
+    settings.set('spotifyUserId', 'old-user', { kind: 'system' });
+    addMapping();
+    mock.state.me = { id: 'new-user', display_name: 'New Person' };
+    await finish(auth).catch(() => undefined);
+    const rows = queryAudit(db, { limit: 50 }).items.filter((i) => i.action === 'connection.spotify_refused');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ targetType: 'spotify', after: { attemptedUserId: 'new-user', attemptedDisplayName: 'New Person' } });
+  });
+
   it('allows a different account when there are no playlists', async () => {
     const { settings, auth } = withSettings();
     settings.set('spotifyUserId', 'old-user', { kind: 'system' });
