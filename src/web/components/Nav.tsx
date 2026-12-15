@@ -8,8 +8,6 @@ const LINKS = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/review', label: 'Needs review' },
   { to: '/playlists', label: 'Playlists' },
-  { to: '/logs', label: 'Logs' },
-  { to: '/users', label: 'Users' },
   { to: '/settings', label: 'Settings' },
 ];
 

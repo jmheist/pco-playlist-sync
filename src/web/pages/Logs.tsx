@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import { AUDIT_ACTIONS } from '../../shared/types';
 import { api, friendlyError, type AuditEntry, type AuditFilters, type SyncRun } from '../api';
-import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { formatDateTime, plural } from '../format';
 
@@ -297,17 +296,18 @@ const TABS = [
   { key: 'audit', label: 'Audit log' },
 ];
 
+/** The Logs tab of Settings. Its own tabs use the `log` parameter, because Settings' tabs use `tab`. */
 export function Logs() {
   return (
     <>
-      <PageHeader kicker="Activity" title="Logs" />
-      <Tabs label="Logs" tabs={TABS}>
+      <h2>Logs</h2>
+      <Tabs label="Logs" tabs={TABS} param="log">
         {(current) =>
           current === 'runs' ? (
             <SyncRuns />
           ) : (
             <>
-              <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set in Settings.</p>
+              <p className="muted">Everything people, API keys and the app itself have changed. Entries are kept for the time set under Sync and matching.</p>
               <AuditLog />
             </>
           )

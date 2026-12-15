@@ -128,8 +128,8 @@ describe('Top bar', () => {
 
   it('marks the current page in the menu', async () => {
     signedIn();
-    app('/logs');
-    expect(await screen.findByRole('link', { name: 'Logs' })).toHaveAttribute('aria-current', 'page');
+    app('/playlists');
+    expect(await screen.findByRole('link', { name: 'Playlists' })).toHaveAttribute('aria-current', 'page');
   });
 });
 
