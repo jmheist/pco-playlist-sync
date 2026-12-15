@@ -12,6 +12,7 @@ import { plansSummary, setlistSummary, songbookSummary } from '../planSummary';
 import { SkipWordsField } from '../components/SkipWordsField';
 import { MAX_PLAYLIST_NAME, namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
+import { descriptionReady, PlaylistDescriptionField } from '../components/PlaylistDescriptionField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
 import type { SkipInput } from '../../shared/planSkip';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
@@ -118,6 +119,8 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   const id = useId();
   const typedName = m.nameTemplate ?? m.name;
   const [name, setName] = useState(typedName);
+  const typedDescription = m.description ?? '';
+  const [description, setDescription] = useState(typedDescription);
   const [enabled, setEnabled] = useState(m.enabled);
   const [isPublic, setPublic] = useState(m.public);
   const [weeksBack, setWeeksBack] = useState(String(m.weeksBack));
@@ -163,6 +166,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
 
   const body: UpdateMapping = {};
   if (name.trim() !== typedName) body.name = name.trim();
+  if (description.trim() !== typedDescription.trim()) body.description = description.trim() === '' ? null : description.trim();
   if (stChanged) body.serviceTypeId = serviceTypeId;
   if (isPlan && (planChanged || stChanged) && planIds.length > 0) body.planIds = planIds;
   if (hasSkipWords && skipWords.join('\n') !== m.skipWords.join('\n')) body.skipWords = skipWords;
@@ -176,6 +180,7 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   }
   const ready =
     (!nameChecked || nameReady(name, m.type, planCount)) &&
+    (description.trim() === typedDescription.trim() || descriptionReady(description, m.type)) &&
     serviceTypeId !== '' &&
     (!isPlan || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
@@ -213,6 +218,13 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
         previewPlan={previewPlan}
         planCount={planCount}
         note="Also renames the playlist on Spotify."
+      />
+      <PlaylistDescriptionField
+        id={`${id}-description`}
+        value={description}
+        onChange={setDescription}
+        type={m.type}
+        clearing={typedDescription !== '' && description.trim() === ''}
       />
       <div className="field">
         <label htmlFor={`${id}-st`}>Service type in Planning Center</label>
@@ -408,6 +420,7 @@ export function duplicateOf(m: Mapping): MappingFormInitial {
     weeksBack: m.weeksBack,
     weeksAhead: m.weeksAhead,
     name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),
+    description: m.description ?? '',
     isPublic: m.public,
   };
 }

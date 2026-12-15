@@ -10,6 +10,8 @@ export interface Call {
   /** Path plus query string. */
   url: string;
   body: unknown;
+  /** The body as sent when it isn't a JSON string (a File upload). */
+  rawBody?: unknown;
   headers: Record<string, string>;
 }
 
@@ -31,7 +33,8 @@ export function mockApi(routes: Record<string, Handler | object | unknown[]>): C
       const path = String(input).split('?')[0]!;
       const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
       const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
-      const call = { method, path, url: String(input), body, headers };
+      const call: Call = { method, path, url: String(input), body, headers };
+      if (init.body !== undefined && typeof init.body !== 'string') call.rawBody = init.body;
       calls.push(call);
       const route = routes[`${method} ${path}`];
       if (route === undefined) return new Response(JSON.stringify({ code: 'not_found', error: 'Not found' }), { status: 404 });

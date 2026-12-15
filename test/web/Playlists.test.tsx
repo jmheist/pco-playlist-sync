@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { shortDay } from '../../src/web/planSummary';
@@ -332,6 +332,64 @@ describe('Playlists', () => {
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Sunday Morning – Songbook (copy) was added.');
+  });
+
+  it('Duplicate carries the description text', async () => {
+    const m = mapping({ type: 'songbook', name: 'Sunday Morning – Songbook', description: 'All the songs' });
+    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card('Sunday Morning – Songbook');
+    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
+    const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
+    expect(within(panel).getByLabelText('Description')).toHaveValue('All the songs');
+    await waitFor(() => expect(within(panel).getByLabelText('Service type in Planning Center')).toHaveValue('st1'));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ description: 'All the songs' }));
+  });
+
+  it('Edit pre-fills the description and sends it only when changed', async () => {
+    const m = mapping({ description: 'Songs for {plan-title}' });
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const box = within(c).getByLabelText('Description');
+    expect(box).toHaveValue('Songs for {plan-title}');
+    await userEvent.click(within(c).getByLabelText(/Public playlist/));
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ public: true }));
+  });
+
+  it('Edit sends a changed description, and null when cleared', async () => {
+    const m = mapping({ description: 'Old text' });
+    const calls = base({ 'GET /api/mappings': [m], 'PATCH /api/mappings/m1': result(m) });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    const box = within(c).getByLabelText('Description');
+    await userEvent.clear(box);
+    expect(within(c).getByText(/default line will be used for new playlists/)).toBeInTheDocument();
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ description: null }));
+  });
+
+  it('Edit: a blank description on a playlist without one sends nothing', async () => {
+    const calls = base({ 'GET /api/mappings': [mapping()] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    await userEvent.click(within(c).getByRole('button', { name: 'Save changes' }));
+    expect(calls.some((x) => x.method === 'PATCH')).toBe(false);
+  });
+
+  it('Edit: 301 characters shows the error and disables Save', async () => {
+    base({ 'GET /api/mappings': [mapping()] });
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    await userEvent.click(within(c).getByRole('button', { name: /^Edit/ }));
+    fireEvent.change(within(c).getByLabelText('Description'), { target: { value: 'y'.repeat(301) } });
+    expect(within(c).getByText(/Spotify allows 300 characters/)).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
   it('shows a 400 from saving an edit', async () => {

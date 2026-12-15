@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from '../../src/web/browser';
+import { restartPolling } from '../../src/web/pages/Settings';
 import { Setup } from '../../src/web/pages/Setup';
 import { mapping } from './fixtures';
 import { mockApi, renderWithProviders, reply } from './helpers';
@@ -28,6 +29,7 @@ const connections = (appConfigured: boolean, connected = false, redirectUri = 'h
 });
 
 beforeEach(() => {
+  restartPolling.intervalMs = 5;
   vi.spyOn(browser, 'openInNewTab').mockImplementation(() => {});
   vi.spyOn(browser, 'goTo').mockImplementation(() => {});
 });
@@ -37,6 +39,35 @@ describe('Setup wizard', () => {
     mockApi({ 'GET /api/setup/status': status({ needsOwner: true }) });
     renderWithProviders(<Setup />, { route: '/setup' });
     expect(await screen.findByRole('heading', { name: 'Create the owner account' })).toBeInTheDocument();
+  });
+
+  it('restores a backup from the first step, then waits for the restart and goes to sign-in', async () => {
+    const goTo = vi.spyOn(browser, 'goTo').mockImplementation(() => {});
+    const calls = mockApi({
+      'GET /api/setup/status': status({ needsOwner: true }),
+      'POST /api/setup/restore': reply(202, { restarting: true }),
+      'GET /api/health': { status: 'ok', version: '1.2.0' },
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await screen.findByRole('heading', { name: 'Create the owner account' });
+    const file = new File(['SQLite format 3\0'], 'old.db');
+    await userEvent.upload(screen.getByLabelText('Moving from another install? Restore a backup'), file);
+    expect(await screen.findByText(/sign in with your old email and password/)).toBeInTheDocument();
+    const up = calls.find((c) => c.path === '/api/setup/restore')!;
+    expect(up.headers['content-type']).toBe('application/octet-stream');
+    expect(up.rawBody).toBe(file);
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/login'), { timeout: 4000 });
+  });
+
+  it('shows the server message when the restore file is refused', async () => {
+    mockApi({
+      'GET /api/setup/status': status({ needsOwner: true }),
+      'POST /api/setup/restore': reply(400, { code: 'not_a_backup', error: 'That file is not a backup from this app.' }),
+    });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await screen.findByRole('heading', { name: 'Create the owner account' });
+    await userEvent.upload(screen.getByLabelText('Moving from another install? Restore a backup'), new File(['x'], 'x.db'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a backup from this app.');
   });
 
   it('skips completed steps: Planning Center connected → Spotify app', async () => {

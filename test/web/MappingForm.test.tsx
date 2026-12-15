@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MappingForm } from '../../src/web/components/MappingForm';
@@ -214,5 +214,57 @@ describe('MappingForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
     expect(await screen.findByText('This will replace the 5 tracks currently on this playlist.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+  });
+
+  describe('description', () => {
+    it('is optional: left blank, no description is sent', async () => {
+      const calls = base({ 'POST /api/mappings': reply(201, created) });
+      renderWithProviders(<MappingForm />);
+      await chooseServiceType();
+      await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+      const box = screen.getByLabelText('Description');
+      expect(box).toHaveAttribute('placeholder', 'Updated automatically from Planning Center by PCO Playlist Sync.');
+      expect(screen.getByText('0 / 300')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+      await waitFor(() => expect(calls.find((x) => x.method === 'POST')).toBeTruthy());
+      expect(calls.find((x) => x.method === 'POST')?.body).not.toHaveProperty('description');
+    });
+
+    it('sends the description typed, with a live count and a placeholder chip', async () => {
+      const calls = base({ 'POST /api/mappings': reply(201, created) });
+      renderWithProviders(<MappingForm />);
+      await chooseServiceType();
+      await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+      const box = screen.getByLabelText('Description');
+      await userEvent.type(box, 'Songs for ');
+      await userEvent.click(screen.getAllByRole('button', { name: 'Insert {plan-title}' }).at(-1)!);
+      expect(box).toHaveValue('Songs for {plan-title}');
+      expect(screen.getByText('22 / 300')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Save playlist' }));
+      await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ description: 'Songs for {plan-title}' }));
+    });
+
+    it('301 characters shows the error and disables Save', async () => {
+      base();
+      renderWithProviders(<MappingForm />);
+      await chooseServiceType();
+      await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+      fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'x'.repeat(301) } });
+      expect(screen.getByText('301 / 300')).toBeInTheDocument();
+      expect(screen.getByText(/Spotify allows 300 characters/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+    });
+
+    it('a songbook refuses {plan-title} and hides the placeholder hint', async () => {
+      base();
+      renderWithProviders(<MappingForm />);
+      await userEvent.click(screen.getByRole('radio', { name: /Songbook/ }));
+      await chooseServiceType();
+      await userEvent.click(await screen.findByRole('radio', { name: /Create a new playlist/ }));
+      fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'For {plan-title}' } });
+      expect(screen.getByText(/can.t be used/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save playlist' })).toBeDisabled();
+      expect(screen.queryByText(/^You can use/)).not.toBeInTheDocument();
+    });
   });
 });

@@ -12,6 +12,7 @@ import { syncMapping, type MappingResult } from '../sync/runner.js';
 import { MAX_PLANS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
 import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
 import { hasPlaceholders, namePlanFrom, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
+import { descriptionProblemDetail, renderDescription } from '../../shared/playlistDescription.js';
 import { pcoId, spotifyId } from './connections.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
@@ -31,6 +32,9 @@ type PlaylistChoice = z.infer<typeof playlistChoice>;
 
 const planIds = z.array(pcoId).min(1).max(MAX_PLANS);
 
+// null (or blank) clears the description back to the default line.
+const description = z.string().nullable();
+
 const createSchema = z
   .object({
     type: z.enum(['setlist', 'songbook', 'plan']),
@@ -40,6 +44,7 @@ const createSchema = z
     playlist: playlistChoice,
     weeksBack: weeks.optional(),
     weeksAhead: weeks.optional(),
+    description: description.optional(),
     confirmReplace: z.boolean().default(false),
   })
   .refine((b) => b.type !== 'plan' || b.planId !== undefined || b.planIds !== undefined, {
@@ -64,6 +69,7 @@ const patchSchema = z
     weeksBack: weeks.optional(),
     weeksAhead: weeks.optional(),
     playlist: playlistChoice.optional(),
+    description: description.optional(),
     confirmReplace: z.boolean().default(false),
   })
   .strict();
@@ -79,6 +85,16 @@ function checkName(name: string, type: PlaylistType, planCount = 1): void {
   const problem = nameProblem(name, type, planCount);
   if (problem) throw new ApiError(400, problem.code, problem.message, { placeholder: problem.placeholder });
 }
+
+/** Refuses a description that is too long or has bad placeholders (same rules and words as the form). */
+function checkDescription(text: string, type: PlaylistType): void {
+  const problem = descriptionProblemDetail(text, type);
+  if (!problem) return;
+  throw new ApiError(400, problem.code, problem.message, 'placeholder' in problem ? { placeholder: problem.placeholder } : undefined);
+}
+
+/** A description template as stored: trimmed, and null for blank or missing (the default line). */
+const templateOf = (text: string | null | undefined): string | null => text?.trim() || null;
 
 /** Wraps PCO 404s for IDs the caller supplied as a 400. */
 async function pcoLookup<T>(fn: () => Promise<T>, code: string, message: string): Promise<T> {
@@ -178,6 +194,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       type: m.type,
       name: m.name,
       nameTemplate: m.nameTemplate,
+      description: m.descriptionTemplate,
       serviceTypeId: m.serviceTypeId,
       serviceTypeName: await names.serviceType(m.serviceTypeId),
       planId: m.planId,
@@ -233,6 +250,9 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     return stripPlaceholders(template) || fallback;
   }
 
+  /** The description to give Spotify now for a template: filled from the plans if there are any, else its plain words. */
+  const renderDescriptionNow = (template: string, plans: PlanSummary[]): string => renderDescription(template, namePlanFrom(plans.map(namePlan)));
+
   /** The plans a mapping's name follows right now (earliest first), if Planning Center can tell us. */
   async function currentNamePlans(m: MappingRow): Promise<PlanSummary[]> {
     if (!m.serviceTypeId || m.type === 'songbook') return [];
@@ -285,6 +305,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     confirmReplace: boolean,
     defaultName: string,
     selfId: string | null,
+    descriptionText?: string,
   ): Promise<{ id: string; name: string; public: boolean }> {
     if ('existingId' in choice) {
       const used = db.select().from(mappings).where(eq(mappings.spotifyPlaylistId, choice.existingId)).get();
@@ -302,7 +323,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     }
     const nm = choice.create.name ?? defaultName;
     const isPublic = choice.create.public ?? false; // new playlists are private by default
-    const { id } = await s.spotify.createPlaylist(nm, isPublic);
+    const { id } = await s.spotify.createPlaylist(nm, isPublic, descriptionText);
     return { id, name: nm, public: isPublic };
   }
 
@@ -360,6 +381,8 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     const b = createSchema.parse(req.body);
     const requestedName = 'create' in b.playlist ? b.playlist.create.name : undefined;
     if (requestedName !== undefined) checkName(requestedName, b.type, b.type === 'plan' ? new Set(b.planIds ?? [b.planId]).size : 1);
+    const descriptionTemplate = templateOf(b.description);
+    if (descriptionTemplate !== null) checkDescription(descriptionTemplate, b.type);
     const pco = s.pco();
     const types = await pco.listServiceTypes();
     const st = types.find((t) => t.id === b.serviceTypeId);
@@ -387,13 +410,24 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       if (b.type === 'setlist') plan = await nextPlan(st.id);
       choice = { create: { ...choice.create, name: await renderNow(nameTemplate, b.type === 'plan' ? namePlans : plan ? [plan] : [], defaultName) } };
     }
-    const playlist = await resolvePlaylist(choice, b.confirmReplace, defaultName, null);
+    // A description with placeholders is filled from the same plan(s) the name uses.
+    let descriptionNow: string | undefined;
+    if (descriptionTemplate !== null) {
+      if (b.type === 'setlist' && plan === null && hasPlaceholders(descriptionTemplate)) plan = await nextPlan(st.id);
+      descriptionNow = renderDescriptionNow(descriptionTemplate, b.type === 'plan' ? namePlans : plan ? [plan] : []);
+    }
+    const playlist = await resolvePlaylist(choice, b.confirmReplace, defaultName, null, descriptionNow);
+    if (descriptionNow !== undefined && 'existingId' in choice) {
+      await s.spotify.updatePlaylistDetails(playlist.id, { description: descriptionNow });
+    }
     const now = s.now();
     const row = {
       id: crypto.randomUUID(),
       type: b.type as PlaylistType,
       name: playlist.name,
       nameTemplate,
+      descriptionTemplate,
+      descriptionLastSet: descriptionNow ?? null,
       serviceTypeId: st.id,
       planId: plan && b.type === 'plan' ? plan.id : null,
       planIdsJson: b.type === 'plan' ? JSON.stringify(chosenIds) : null,
@@ -414,6 +448,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
         type: row.type,
         name: row.name,
         nameTemplate: row.nameTemplate,
+        description: row.descriptionTemplate,
         serviceTypeId: row.serviceTypeId,
         planId: row.planId,
         planIds: b.type === 'plan' ? chosenIds : null,
@@ -507,6 +542,19 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       wantedName = template === null ? b.name : await renderNow(template, await currentNamePlans(m), m.name);
     }
 
+    // A changed description is written to Spotify now, filled from the plan the playlist follows. Clearing it
+    // (null or blank) goes back to the default line for future playlists and leaves Spotify's text as it is.
+    let wantedDescription: string | undefined;
+    if (b.description !== undefined) {
+      const template = templateOf(b.description);
+      if (template !== null) checkDescription(template, m.type);
+      if (template !== m.descriptionTemplate) {
+        changes.descriptionTemplate = template;
+        if (template === null) changes.descriptionLastSet = null;
+        else wantedDescription = renderDescriptionNow(template, await currentNamePlans(m));
+      }
+    }
+
     let playlistId = m.spotifyPlaylistId;
     if (b.playlist && !('existingId' in b.playlist && b.playlist.existingId === m.spotifyPlaylistId)) {
       // Swap: the old Spotify playlist is left untouched.
@@ -517,10 +565,14 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
         changes.name = p.name;
         changes.isPublic = p.public;
         if (m.attentionReason === 'playlist_missing') Object.assign(changes, { state: 'ok', attentionReason: null });
+        // The new playlist gets the description too (it carries the old one's text or the default line otherwise).
+        const template = changes.descriptionTemplate !== undefined ? changes.descriptionTemplate : m.descriptionTemplate;
+        if (wantedDescription === undefined && template) wantedDescription = renderDescriptionNow(template, await currentNamePlans(m));
       }
     }
 
-    const details: { name?: string; public?: boolean } = {};
+    const details: { name?: string; public?: boolean; description?: string } = {};
+    if (wantedDescription !== undefined) details.description = wantedDescription;
     if (wantedName !== undefined && wantedName !== (changes.name ?? m.name)) details.name = wantedName;
     if (b.public !== undefined && b.public !== (changes.isPublic ?? m.isPublic)) details.public = b.public;
     if (Object.keys(details).length) {
@@ -534,6 +586,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       }
       if (details.name !== undefined) changes.name = details.name;
       if (details.public !== undefined) changes.isPublic = details.public;
+      if (details.description !== undefined) changes.descriptionLastSet = details.description;
     }
     if (b.enabled !== undefined && b.enabled !== m.enabled) changes.enabled = b.enabled;
     if (b.weeksBack !== undefined && b.weeksBack !== m.windowWeeksBack) changes.windowWeeksBack = b.weeksBack;
@@ -589,7 +642,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
     if (m.attentionReason !== 'playlist_missing') {
       throw new ApiError(409, 'playlist_not_missing', 'Only a mapping whose playlist is missing can recreate it');
     }
-    const { id: newId } = await s.spotify.createPlaylist(m.name, m.isPublic);
+    const { id: newId } = await s.spotify.createPlaylist(m.name, m.isPublic, m.descriptionTemplate ? (m.descriptionLastSet ?? undefined) : undefined);
     db.update(mappings)
       .set({ spotifyPlaylistId: newId, state: 'ok', attentionReason: null, updatedAt: s.now() })
       .where(eq(mappings.id, id))

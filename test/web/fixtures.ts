@@ -10,6 +10,7 @@ export function mapping(extra: Partial<Mapping> = {}): Mapping {
     type: 'setlist',
     name: 'Sunday Morning – Setlist',
     nameTemplate: null,
+    description: null,
     serviceTypeId: 'st1',
     serviceTypeName: 'Sunday Morning',
     planId: null,

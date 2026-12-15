@@ -100,8 +100,8 @@ export function namePlanFrom(plans: NamePlan[]): NamePlan | null {
   return { title: first.title, date: start, ...(end !== start ? { endDate: end } : {}) };
 }
 
-/** Fills the placeholders from a plan and cuts the result to Spotify's limit. */
-export function renderName(template: string, plan: NamePlan): string {
+/** Fills the placeholders from a plan and tidies the spaces. No length limit: the caller cuts to its own. */
+export function fillPlaceholders(template: string, plan: NamePlan): string {
   const date = plan.endDate && plan.endDate !== plan.date ? formatPlanDateRange(plan.date, plan.endDate) : formatPlanDate(plan.date);
   const title = plan.title?.trim() || date;
   const out = template.replace(TOKEN, (whole, p: string) => {
@@ -110,6 +110,11 @@ export function renderName(template: string, plan: NamePlan): string {
     if (key === 'plan-date') return date;
     return whole;
   });
-  const clean = out.replace(/\s+/g, ' ').trim();
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/** Fills the placeholders from a plan and cuts the result to Spotify's limit. */
+export function renderName(template: string, plan: NamePlan): string {
+  const clean = fillPlaceholders(template, plan);
   return clean.length > MAX_PLAYLIST_NAME ? clean.slice(0, MAX_PLAYLIST_NAME - 1).trimEnd() + '…' : clean;
 }

@@ -35,5 +35,7 @@ test('settings: one section at a time, and the address remembers the tab', async
   await page.getByRole('tab', { name: 'Backups and version' }).click();
   await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Version and updates' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download backup' })).toHaveAttribute('href', '/api/backups/download');
+  await expect(page.getByRole('button', { name: 'Restore from a file…' })).toBeVisible();
   await context.close();
 });

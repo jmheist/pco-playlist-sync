@@ -58,6 +58,23 @@ beforeEach(() => {
   restartPolling.intervalMs = 5;
 });
 
+describe('Settings: stale Spotify error', () => {
+  it('leaving the Connections tab removes spotifyError and keeps other params', async () => {
+    base();
+    renderWithProviders(
+      <>
+        <Settings />
+        <Loc />
+      </>,
+      { route: '/settings?tab=connections&spotifyError=failed&x=1' },
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=password&x=1'));
+    expect(screen.getByTestId('loc').textContent).not.toContain('spotifyError');
+  });
+});
+
 describe('Settings: skip words', () => {
   it('shows the field with its help, and saving sends skipWords', async () => {
     const calls = base({ 'PATCH /api/settings': { ...settings, skipWords: ['Wedding', 'Funeral'] } });
@@ -225,6 +242,78 @@ describe('Settings', () => {
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ confirm: true });
     await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(healthCalls).toBeGreaterThanOrEqual(3);
+  });
+
+  it('offers the backup download to the owner only, with a note about the keys', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    const link = await screen.findByRole('link', { name: 'Download backup' });
+    expect(link).toHaveAttribute('href', '/api/backups/download');
+    expect(screen.getByText(/doesn’t include the Planning Center or Spotify keys/)).toBeInTheDocument();
+  });
+
+  it('hides download and restore-from-file from admins', async () => {
+    base({}, admin);
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    expect(await screen.findByText('app-2026-12-08.db')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download backup' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore from a file…' })).not.toBeInTheDocument();
+  });
+
+  it('uploads a chosen file, asks for confirmation, then restores it', async () => {
+    vi.spyOn(browser, 'reload').mockImplementation(() => {});
+    const calls = base({
+      'POST /api/backups/upload': reply(201, { file: 'uploaded-2026-12-15.db' }),
+      'POST /api/backups/uploaded-2026-12-15.db/restore': reply(202, { restoring: 'uploaded-2026-12-15.db', restarting: true }),
+      'GET /api/health': { status: 'ok', version: '1.2.0' },
+    });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByText('app-2026-12-08.db');
+    const file = new File(['SQLite format 3\0'], 'my-backup.db', { type: 'application/octet-stream' });
+    await userEvent.upload(screen.getByLabelText('Restore from a file…'), file);
+    expect(await screen.findByText('Restore the uploaded file?')).toBeInTheDocument();
+    const upload = calls.find((c) => c.path === '/api/backups/upload')!;
+    expect(upload.method).toBe('POST');
+    expect(upload.headers['content-type']).toBe('application/octet-stream');
+    expect(upload.rawBody).toBe(file);
+    expect(calls.some((c) => c.path.endsWith('/restore'))).toBe(false);
+    await userEvent.click(screen.getByLabelText(/replaces all current data/));
+    await userEvent.click(screen.getByRole('button', { name: 'Restore this backup' }));
+    expect(await screen.findByText(/Restarting…/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/api/backups/uploaded-2026-12-15.db/restore')!.body).toEqual({ confirm: true });
+  });
+
+  it('shows the server message when the file is from a newer version', async () => {
+    const calls = base({
+      'POST /api/backups/upload': reply(409, { code: 'backup_too_new', error: 'This backup is from a newer version of the app. Update this install first.' }),
+    });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByText('app-2026-12-08.db');
+    await userEvent.upload(screen.getByLabelText('Restore from a file…'), new File(['x'], 'b.db'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This backup is from a newer version of the app. Update this install first.');
+    expect(calls.some((c) => c.path.endsWith('/restore'))).toBe(false);
+  });
+
+  it('refreshes the backups list after an upload and clears the old error when a new upload starts', async () => {
+    let uploads = 0;
+    const calls = base({
+      'POST /api/backups/upload': () => {
+        uploads += 1;
+        if (uploads === 1) return reply(400, { code: 'not_a_backup', error: 'That file is not a backup from this app.' });
+        return { file: 'uploaded-2026-12-15.db' };
+      },
+    });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByText('app-2026-12-08.db');
+    const listCalls = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/backups').length;
+    const input = screen.getByLabelText('Restore from a file…');
+    await userEvent.upload(input, new File(['x'], 'a.db'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a backup from this app.');
+    const before = listCalls();
+    await userEvent.upload(input, new File(['y'], 'b.db'));
+    expect(await screen.findByText('Restore the uploaded file?')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
   });
 
   it('shows the version and an available update on the Backups and version tab', async () => {

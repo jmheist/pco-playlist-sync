@@ -38,11 +38,13 @@ export async function applyPlaylist(
   spotify: SpotifyClient,
   playlistId: string,
   tracks: SpotifyTrack[],
+  // A playlist with a description template gets its text from the runner, so the default line is not filled in first.
+  opts: { fillDefaultDescription?: boolean } = {},
 ): Promise<{ changed: boolean; added: string[]; removed: string[] }> {
   const current = await spotify.getPlaylist(playlistId);
   if (!current) throw new PlaylistMissingError(playlistId);
   // Playlists made before descriptions existed show "null" in Spotify; fill it in once, never over a person's text.
-  if (current.description === null) {
+  if (current.description === null && opts.fillDefaultDescription !== false) {
     try {
       await spotify.updatePlaylistDetails(playlistId, { description: PLAYLIST_DESCRIPTION });
     } catch (e) {

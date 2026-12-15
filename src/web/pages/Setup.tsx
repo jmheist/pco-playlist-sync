@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { browser } from '../browser';
 import { api, friendlyError, type Connections, type Mapping, type SetupStatus } from '../api';
 import { Brand } from '../components/Brand';
 import { Footer } from '../components/Footer';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm } from '../components/MappingForm';
+import { restartPolling } from './Settings';
 import { EditMapping, useMappingMutation } from './Playlists';
 import { PasswordFields, passwordProblem } from '../components/PasswordFields';
 import { ErrorText, PcoStep, SpotifyAppStep, SpotifySignInStep, spotifyErrorMessage } from '../components/ConnectionForms';
@@ -172,6 +174,8 @@ function OwnerStep({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const create = useMutation({ mutationFn: () => api.createOwner(email.trim(), password), onSuccess: onDone });
+  const restore = useMutation({ mutationFn: (f: File) => api.setupRestore(f) });
+  const fileInput = useRef<HTMLInputElement>(null);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -179,6 +183,8 @@ function OwnerStep({ onDone }: { onDone: () => void }) {
     setProblem(p);
     if (!p) create.mutate();
   }
+
+  if (restore.isSuccess) return <RestoringFromFile />;
 
   return (
     <form onSubmit={submit} noValidate>
@@ -199,7 +205,63 @@ function OwnerStep({ onDone }: { onDone: () => void }) {
           {create.isPending ? 'Creating…' : 'Create owner account'}
         </button>
       </div>
+      <p className="small">
+        <button type="button" className="link" disabled={restore.isPending} onClick={() => fileInput.current?.click()}>
+          {restore.isPending ? 'Uploading the backup…' : 'Moving from another install? Restore a backup'}
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          aria-label="Moving from another install? Restore a backup"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) restore.mutate(f);
+          }}
+        />
+      </p>
+      {restore.isError && (
+        <p className="error" role="alert">
+          {friendlyError(restore.error)}
+        </p>
+      )}
     </form>
+  );
+}
+
+/** After a first-run restore: waits for the app to restart, then goes to the sign-in page. */
+function RestoringFromFile() {
+  useEffect(() => {
+    let stopped = false;
+    let wentDown = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      attempts++;
+      try {
+        await api.health();
+        if (wentDown || attempts > 5) {
+          browser.goTo('/login');
+          return;
+        }
+      } catch {
+        wentDown = true;
+      }
+      if (!stopped) timer = setTimeout(() => void tick(), restartPolling.intervalMs);
+    };
+    timer = setTimeout(() => void tick(), restartPolling.intervalMs);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div className="note" role="status">
+      <p>
+        <strong>Restoring…</strong> The app restarts, then sign in with your old email and password. This page goes to sign-in when the app is back.
+      </p>
+    </div>
   );
 }
 

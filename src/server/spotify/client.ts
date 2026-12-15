@@ -54,7 +54,7 @@ export interface SpotifyClient {
   getPlaylist(
     id: string,
   ): Promise<{ id: string; name: string; snapshotId: string; description: string | null; trackUris: string[] } | null>;
-  createPlaylist(name: string, isPublic: boolean): Promise<{ id: string }>;
+  createPlaylist(name: string, isPublic: boolean, description?: string): Promise<{ id: string }>;
   updatePlaylistDetails(id: string, details: { name?: string; public?: boolean; description?: string }): Promise<void>;
   replaceItems(playlistId: string, uris: string[]): Promise<void>;
   search(query: string, limit: number): Promise<SpotifyTrack[]>;
@@ -238,8 +238,8 @@ export function createSpotifyClient(deps: SpotifyClientDeps): SpotifyClient {
     return { id, name: h.name, snapshotId: h.snapshot_id ?? '', description, trackUris };
   }
 
-  async function createPlaylist(name: string, isPublic: boolean) {
-    const j = (await callOk('POST', PATHS.ownPlaylists, { body: { name, public: isPublic, description: PLAYLIST_DESCRIPTION } })) as { id: string };
+  async function createPlaylist(name: string, isPublic: boolean, description?: string) {
+    const j = (await callOk('POST', PATHS.ownPlaylists, { body: { name, public: isPublic, description: description ?? PLAYLIST_DESCRIPTION } })) as { id: string };
     return { id: j.id };
   }
 

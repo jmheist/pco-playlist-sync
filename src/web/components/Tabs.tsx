@@ -7,18 +7,22 @@ import { useSearchParams } from 'react-router';
  *
  * With `keepMounted`, every panel stays rendered and the inactive ones are `hidden`, so state in a panel (a
  * one-time secret, unsaved edits) survives a switch of tab. Otherwise only the selected panel is rendered.
+ * `dropOnLeave` lists parameters that belong to one tab and are removed when another is chosen.
  */
 export function Tabs({
   label,
   tabs,
   param = 'tab',
   keepMounted = false,
+  dropOnLeave = {},
   children,
 }: {
   label: string;
   tabs: { key: string; label: string }[];
   param?: string;
   keepMounted?: boolean;
+  /** Query parameters to remove when leaving a tab, keyed by that tab (e.g. an error shown only there). */
+  dropOnLeave?: Record<string, string[]>;
   children: (current: string) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
@@ -38,6 +42,7 @@ export function Tabs({
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
+        if (key !== current) for (const k of dropOnLeave[current] ?? []) next.delete(k);
         if (i === 0) next.delete(param);
         else next.set(param, key);
         return next;

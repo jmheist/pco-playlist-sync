@@ -5,6 +5,7 @@ import { PcoAuthError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { SpotifyAuthBrokenError } from '../spotify/auth.js';
 import type { AttentionReason, MappingState, SyncedSong } from '../../shared/types.js';
 import { renderName } from '../../shared/playlistName.js';
+import { renderDescription } from '../../shared/playlistDescription.js';
 import { applyPlaylist, PlaylistMissingError } from './apply.js';
 import { desiredForMapping, type MappingRow, type SyncCtx } from './desired.js';
 import { refreshTracksIfDue } from './trackRefresh.js';
@@ -143,7 +144,7 @@ async function runOne(
     }
     if (d.decision.kind === 'use' && d.decision.releasePin) releasePin(ctx, m);
 
-    const applied = await applyPlaylist(ctx.spotify, m.spotifyPlaylistId, d.tracks);
+    const applied = await applyPlaylist(ctx.spotify, m.spotifyPlaylistId, d.tracks, { fillDefaultDescription: !m.descriptionTemplate });
     // A name template follows the plan these tracks came from. Spotify is only told when the name actually changes.
     let name = m.name;
     if (m.nameTemplate && d.plan?.date) {
@@ -161,9 +162,32 @@ async function runOne(
         });
       }
     }
+    // A description template follows the same plan. Spotify is only told when the text differs from what we last wrote;
+    // a failure here is a warning, never a failed sync.
+    let descriptionLastSet = m.descriptionLastSet;
+    if (m.descriptionTemplate && (m.type === 'songbook' || d.plan?.date)) {
+      const wanted = renderDescription(m.descriptionTemplate, m.type === 'songbook' || !d.plan?.date ? null : { ...d.plan, endDate: d.planEndDate });
+      if (wanted !== m.descriptionLastSet) {
+        try {
+          await ctx.spotify.updatePlaylistDetails(m.spotifyPlaylistId, { description: wanted });
+          descriptionLastSet = wanted;
+          audit(ctx.db, {
+            actor,
+            action: 'playlist.description_set',
+            targetType: 'mapping',
+            targetId: m.id,
+            before: { description: m.descriptionLastSet },
+            after: { description: wanted, planId: d.plan?.id ?? null, descriptionTemplate: m.descriptionTemplate },
+          });
+        } catch (e) {
+          console.warn(`Could not set the description on Spotify playlist ${m.spotifyPlaylistId}`, e);
+        }
+      }
+    }
     const result = applied.changed || name !== m.name ? 'updated' : 'unchanged';
     setMapping(ctx, m.id, {
       name,
+      ...(descriptionLastSet !== m.descriptionLastSet ? { descriptionLastSet } : {}),
       state: 'ok',
       attentionReason: null,
       ...NO_PLANS,

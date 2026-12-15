@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
@@ -348,15 +348,27 @@ function Restarting({ file }: { file: string }) {
   );
 }
 
-function RestoreConfirm({ backup, onCancel, onStarted }: { backup: Backup; onCancel: () => void; onStarted: () => void }) {
+function RestoreConfirm({
+  backup,
+  fromFile = false,
+  onCancel,
+  onStarted,
+}: {
+  backup: Backup;
+  /** An uploaded file: there is no made-at date to quote. */
+  fromFile?: boolean;
+  onCancel: () => void;
+  onStarted: () => void;
+}) {
   const id = useId();
   const [ok, setOk] = useState(false);
   const restore = useMutation({ mutationFn: () => api.restoreBackup(backup.file), onSuccess: onStarted });
   return (
     <div className="danger-zone">
       <p>
-        <strong>Restore {backup.file}?</strong> The app saves a safety backup of the current data first, then restarts on this backup. Changes made
-        since {formatDateTime(backup.createdAt)} are lost.
+        <strong>{fromFile ? 'Restore the uploaded file?' : `Restore ${backup.file}?`}</strong> The app saves a safety backup of the current data
+        first, then restarts on this backup.{' '}
+        {fromFile ? 'Everything changed since the file was made is lost.' : `Changes made since ${formatDateTime(backup.createdAt)} are lost.`}
       </p>
       <label className="check" htmlFor={`${id}-ok`}>
         <input id={`${id}-ok`} type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />I understand restoring replaces all current data
@@ -382,13 +394,59 @@ function RestoreConfirm({ backup, onCancel, onStarted }: { backup: Backup; onCan
 const size = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 function Backups({ isOwner }: { isOwner: boolean }) {
+  const qc = useQueryClient();
   const backups = useQuery({ queryKey: ['backups'], queryFn: api.backups });
   const [asking, setAsking] = useState<string | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const upload = useMutation({
+    mutationFn: (f: File) => api.uploadBackup(f),
+    onMutate: () => setUploaded(null),
+    onSuccess: (r) => {
+      setUploaded(r.file);
+      void qc.invalidateQueries({ queryKey: ['backups'] }); // the filed upload now shows in the list
+    },
+  });
   if (restarting) return <Restarting file={restarting} />;
   return (
     <>
       <p className="muted">The app makes a backup before every upgrade. {isOwner ? '' : 'Only the owner can restore one.'}</p>
+      {isOwner && (
+        <div>
+          <div className="actions">
+            <a className="button secondary" href={api.backupDownloadUrl} download>
+              Download backup
+            </a>
+            <button type="button" className="secondary" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+              {upload.isPending ? 'Uploading…' : 'Restore from a file…'}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              aria-label="Restore from a file…"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) {
+                  upload.reset(); // a new upload starts without the last one's error
+                  upload.mutate(f);
+                }
+              }}
+            />
+          </div>
+          <p className="muted small">
+            The file holds your playlists, song choices, settings and users. It doesn’t include the Planning Center or Spotify keys; you’ll reconnect
+            those after restoring.
+          </p>
+          {upload.isError && (
+            <p className="error" role="alert">
+              {friendlyError(upload.error)}
+            </p>
+          )}
+        </div>
+      )}
       {backups.isError && (
         <p className="error" role="alert">
           {friendlyError(backups.error)}
@@ -432,6 +490,15 @@ function Backups({ isOwner }: { isOwner: boolean }) {
             </tbody>
           </table>
         </div>
+      )}
+      {isOwner && uploaded && (
+        <RestoreConfirm
+          key={uploaded}
+          backup={{ file: uploaded, appVersion: null, schemaVersion: 0, createdAt: '', sizeBytes: 0 }}
+          fromFile
+          onCancel={() => setUploaded(null)}
+          onStarted={() => setRestarting(uploaded)}
+        />
       )}
       {isOwner && asking && backups.data?.some((b) => b.file === asking) && (
         <RestoreConfirm
@@ -564,7 +631,7 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
-      <Tabs label="Settings" tabs={TABS} keepMounted>
+      <Tabs label="Settings" tabs={TABS} keepMounted dropOnLeave={{ connections: ['spotifyError'] }}>
         {(current) => {
           switch (current) {
             case 'connections':

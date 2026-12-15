@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { queryAudit } from '../../../src/server/audit/audit.js';
 import { mappings, settings as settingsTable } from '../../../src/server/db/schema.js';
 import type { Db } from '../../../src/server/db/client.js';
 import { PCO_API_VERSION, type JsonApiResource } from '../../../src/server/pco/http.js';
@@ -135,6 +136,9 @@ describe('replacing Planning Center credentials', () => {
     expect(db.select().from(mappings).all()).toEqual(before);
     expect(storedOrgId()).toBe(JSON.stringify('1'));
     expect(mapping.id).toBeTruthy();
+    const refused = queryAudit(db, { limit: 50 }).items.filter((i) => i.action === 'connection.pco_refused');
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ targetType: 'pco', targetId: '999', after: { orgName: 'Another Church' } });
   });
 
   it('allows switching organization when no playlist depends on it yet', async () => {

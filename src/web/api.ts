@@ -64,6 +64,8 @@ export interface Mapping {
   name: string;
   /** The name as typed, with {plan-title}/{plan-date} placeholders; null for a plain name. */
   nameTemplate: string | null;
+  /** The description as typed, with {plan-title}/{plan-date} placeholders; null = the default line. */
+  description: string | null;
   serviceTypeId: string | null;
   serviceTypeName: string | null;
   planId: string | null;
@@ -116,12 +118,16 @@ export interface CreateMapping {
   /** Plans playlists: 1 to 20 plans. */
   planIds?: string[];
   playlist: PlaylistChoice;
+  /** The description template; omitted or blank = the default line. */
+  description?: string | null;
   weeksBack?: number;
   weeksAhead?: number;
   confirmReplace: boolean;
 }
 export interface UpdateMapping {
   name?: string;
+  /** The description template; null = back to the default line. */
+  description?: string | null;
   /** Follow another service type (a plan playlist also needs planId from it). */
   serviceTypeId?: string;
   /** Plan playlists: follow another plan. */
@@ -274,8 +280,14 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   const init: RequestInit = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
   if (method !== 'GET') {
     // The CSRF guard wants JSON on every write; an empty object keeps Fastify's JSON parser happy too.
-    init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(body ?? {});
+    if (body instanceof Blob) {
+      // A backup file goes up as raw bytes; the server accepts this content type only on the two backup-upload URLs.
+      init.headers = { Accept: 'application/json', 'Content-Type': 'application/octet-stream' };
+      init.body = body;
+    } else {
+      init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(body ?? {});
+    }
   }
   let res: Response;
   try {
@@ -408,6 +420,12 @@ export const api = {
   createApiKey: (name: string) => request<{ id: string; name: string; prefix: string; key: string }>('POST', '/api/api-keys', { name }),
   revokeApiKey: (id: string) => request<void>('DELETE', `/api/api-keys/${enc(id)}`),
   backups: () => get<Backup[]>('/api/backups'),
+  /** The owner's download link: a plain attachment, so the browser saves it. */
+  backupDownloadUrl: '/api/backups/download',
+  /** Uploads a backup file; the answer names the saved copy, which restoreBackup then restores. */
+  uploadBackup: (file: File) => request<{ file: string }>('POST', '/api/backups/upload', file),
+  /** First-run only: replaces the empty database with a backup file. The app then restarts. */
+  setupRestore: (file: File) => request<{ restarting: true }>('POST', '/api/setup/restore', file),
   restoreBackup: (file: string) =>
     request<{ restoring: string; restarting: true }>('POST', `/api/backups/${enc(file)}/restore`, { confirm: true }),
   updates: () => get<UpdateCheck>('/api/updates'),

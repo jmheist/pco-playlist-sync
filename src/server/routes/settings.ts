@@ -1,12 +1,17 @@
 import type { FastifyInstance } from 'fastify';
+import { createReadStream, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { normalizeSkipWords, SkipWordsError } from '../../shared/planSkip.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../auth/apiKeys.js';
-import { listBackups } from '../backup/backup.js';
+import { audit } from '../audit/audit.js';
+import { adoptUploadedBackup, createDownloadBackup, listBackups, sweepTmpDir } from '../backup/backup.js';
+import { SCHEMA_VERSION } from '../db/migrate.js';
+import { localDay } from '../planning/setlist.js';
 import { SETTING_SCHEMAS, type SettingKey, type SettingsMap } from '../settings/settings.js';
 import { syncAll } from '../sync/runner.js';
 import { checkForUpdate } from '../updates/check.js';
+import { backupTmpDir, MAX_BACKUP_UPLOAD_BYTES, receiveBackupUpload, registerUploadParser } from './backupFile.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
 import { triggerFor } from './sync.js';
@@ -125,6 +130,39 @@ export function registerBackupRoutes(app: FastifyInstance, ctx: RouteCtx): void 
       sizeBytes: b.sizeBytes,
     })),
   );
+
+  /** Owner only. A data-only copy of the database: no saved keys, no login sessions. Deleted after it is sent. */
+  app.get('/api/backups/download', { preHandler: requireOwner }, async (req, reply) => {
+    const tmpDir = backupTmpDir(ctx);
+    sweepTmpDir(tmpDir);
+    const path = createDownloadBackup(join(ctx.config.dataDir, 'app.db'), tmpDir, {
+      schemaVersion: SCHEMA_VERSION,
+      appVersion: ctx.version,
+    });
+    const stream = createReadStream(path);
+    stream.on('close', () => rmSync(path, { force: true }));
+    const filename = `pco-playlist-sync-backup-${localDay(s.now(), s.settings.get('orgTimeZone'))}.db`;
+    audit(s.db, { actor: req.actor!, action: 'backup.downloaded', targetType: 'backup', targetId: filename });
+    return reply
+      .header('content-type', 'application/octet-stream')
+      .header('content-disposition', `attachment; filename="${filename}"`)
+      .send(stream);
+  });
+
+  // The raw-bytes parser lives in this scope only; every other route keeps JSON-only bodies.
+  app.register(async (scope) => {
+    registerUploadParser(scope);
+    /** Owner only. Checks and files an uploaded backup; restoring it is then the normal restore call. */
+    scope.post('/api/backups/upload', { preHandler: requireOwner, bodyLimit: MAX_BACKUP_UPLOAD_BYTES }, async (req) => {
+      const { tmpPath, meta } = await receiveBackupUpload(req, ctx);
+      try {
+        return { file: adoptUploadedBackup(tmpPath, backupDir, meta) };
+      } catch (e) {
+        rmSync(tmpPath, { force: true });
+        throw e;
+      }
+    });
+  });
 
   /**
    * Owner only. The file must be one GET /backups lists (no paths). Needs { confirm: true } unless the app is in

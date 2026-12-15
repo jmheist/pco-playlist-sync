@@ -6,7 +6,7 @@ import { mappings } from '../db/schema.js';
 import { PCO_TOKEN_PAGE_URL, PcoAuthError, PcoHttpError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { redirectUriFor, returnToOf, SpotifyAccountMismatchError, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
 import { PREMIUM_REQUIRED } from '../spotify/client.js';
-import type { RouteCtx } from './context.js';
+import { isSecure, type RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
 
 /** PCO IDs are numeric strings; Spotify IDs are base62. Both are interpolated into URL paths, so keep them tight. */
@@ -26,6 +26,27 @@ const completeSchema = z.object({ callbackUrl: z.string().min(1).max(4096) });
 const plansQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
 
 const SPOTIFY_TOKEN_KEYS = ['spotify.refreshToken', 'spotify.accessToken', 'spotify.accessTokenExpiresAt'] as const;
+
+const RETURN_COOKIE = 'pps_spotify_return';
+const RETURN_COOKIE_MAX_AGE_S = 3600;
+
+/** Remembers where a sign-in started, for the case where its pending state has timed out before the callback. */
+const returnCookie = (value: 'settings', secure: boolean) =>
+  `${RETURN_COOKIE}=${value}; Path=/callback; HttpOnly; SameSite=Lax; Max-Age=${RETURN_COOKIE_MAX_AGE_S}${secure ? '; Secure' : ''}`;
+const clearReturnCookie = (secure: boolean) =>
+  `${RETURN_COOKIE}=; Path=/callback; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
+
+/** Only the exact values we set are trusted; anything else is ignored. */
+function readReturnCookie(cookieHeader: string | undefined): 'setup' | 'settings' | null {
+  for (const part of (cookieHeader ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === RETURN_COOKIE) {
+      const v = part.slice(i + 1).trim();
+      return v === 'setup' || v === 'settings' ? v : null;
+    }
+  }
+  return null;
+}
 
 const returnPath = (returnTo: 'setup' | 'settings') => (returnTo === 'settings' ? '/settings?tab=connections' : '/setup');
 
@@ -120,6 +141,13 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     // organization would strand every mapping, so it is refused while any exist; nothing is changed.
     const knownOrg = settings.get('pcoOrgId');
     if (knownOrg !== null && knownOrg !== org.id && db.select({ id: mappings.id }).from(mappings).limit(1).get()) {
+      audit(db, {
+        actor: req.actor!,
+        action: 'connection.pco_refused',
+        targetType: 'pco',
+        targetId: org.id,
+        after: { orgName: org.name },
+      });
       throw new ApiError(
         409,
         'pco_org_mismatch',
@@ -162,13 +190,15 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     return { appConfigured: true, connected: spotifyConnected() };
   });
 
-  app.post('/api/connections/spotify/start', { preHandler: requireUser }, async (req) => {
+  app.post('/api/connections/spotify/start', { preHandler: requireUser }, async (req, reply) => {
     if (!secrets.get('spotify.clientId')) {
       throw new ApiError(409, 'spotify_app_not_configured', 'Enter the Spotify app client ID first');
     }
     const { redirectUri, mode } = spotifyRedirect(ctx, req);
     const body = startSchema.parse(req.body);
     const { authorizeUrl } = s.spotifyAuth.startAuth(redirectUri, body?.returnTo);
+    const secure = isSecure(req, ctx.config);
+    reply.header('set-cookie', body?.returnTo === 'settings' ? returnCookie('settings', secure) : clearReturnCookie(secure));
     return { authorizeUrl, redirectUri, mode };
   });
 
@@ -190,6 +220,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     const session = token ? getSession(db, token) : null;
     const actor: Actor = session ? { kind: 'user', userId: session.user.id } : { kind: 'system' };
     const url = new URL(req.url, 'http://callback.local');
+    reply.header('set-cookie', clearReturnCookie(isSecure(req, ctx.config)));
     try {
       const { returnTo } = await s.spotifyAuth.completeAuth({ callbackUrl: url.toString() }, actor);
       return reply.redirect(returnPath(returnTo), 302);
@@ -202,7 +233,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
           : e instanceof SpotifyAccountMismatchError
             ? 'account'
             : 'failed';
-      const dest = returnPath(returnToOf(e));
+      // A recognised state names its destination; an expired or unknown one falls back to the cookie set at start.
+      const dest = returnPath(returnToOf(e) ?? readReturnCookie(req.headers.cookie) ?? 'setup');
       return reply.redirect(`${dest}${dest.includes('?') ? '&' : '?'}spotifyError=${code}`, 302);
     }
   });

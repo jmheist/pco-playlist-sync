@@ -99,6 +99,10 @@ export const mappings = sqliteTable(
     name: text('name').notNull(), // the current Spotify playlist name (rendered from nameTemplate when set)
     // Name with {plan-title}/{plan-date} placeholders (setlist and plan only); null for a plain name. Migration 0002.
     nameTemplate: text('name_template'),
+    // Description with {plan-title}/{plan-date} placeholders (setlist and plan only); null = the default line. Migration 0004.
+    descriptionTemplate: text('description_template'),
+    // The description text this app last wrote to Spotify for the template; null = never. Migration 0004.
+    descriptionLastSet: text('description_last_set'),
     serviceTypeId: text('service_type_id'), // setlist, songbook (and plan, for display)
     planId: text('plan_id'), // plan playlists (the first of planIdsJson when that is set)
     // string[] JSON of the plans a plan playlist follows, in order; null = just planId. Migration 0003.

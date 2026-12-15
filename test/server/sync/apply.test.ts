@@ -95,3 +95,11 @@ describe('applyPlaylist description backfill', () => {
     warn.mockRestore();
   });
 });
+
+describe('applyPlaylist with a description template', () => {
+  it('skips the default description fill when asked', async () => {
+    playlist('p', ['spotify:track:a']);
+    await applyPlaylist(spotify, 'p', [t('a')], { fillDefaultDescription: false });
+    expect(mock.state.requests.some((r) => /^PUT .*\/v1\/playlists\/p$/.test(r))).toBe(false);
+  });
+});
