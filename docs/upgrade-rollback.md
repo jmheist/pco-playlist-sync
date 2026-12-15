@@ -113,16 +113,17 @@ It prints a temporary password for the owner and signs that account out everywhe
 Use this to move the app, with its playlists, song choices, settings and users, to a new computer or server.
 
 1. On the old install, sign in as the owner, open **Settings**, then **Backups and version**, and choose **Download backup**. Keep the file. It doesn't include the Planning Center or Spotify keys.
-2. Install the app on the new machine (see the install guide) and open it. Don't create an owner account.
+2. Install the app on the new machine (see [the Mac install guide](install-mac.md) or [the Proxmox install guide](install-proxmox.md)) and open it. Don't create an owner account.
 3. On the first setup screen, choose **Moving from another install? Restore a backup** and pick the file. The app restarts.
 4. Sign in with your old email and password.
-5. Open **Settings**, then **Connections**. Reconnect Planning Center (enter the client ID and secret again), then sign in to Spotify again. If the new address is different, add the new redirect URI shown there to your Spotify app first.
+5. Open **Settings**, then **Connections**. The backup has none of your keys, so enter them again. Planning Center: enter the client ID and secret. Spotify: choose **Change app keys**, enter your Spotify app's client ID and secret, then sign in to Spotify.
+6. If the new machine's address is different, add the new redirect URI shown under **Connections** to your Spotify app's settings on the Spotify developer dashboard before you sign in to Spotify.
 
 If you already have an owner account on the new install, use **Settings**, **Backups and version**, **Restore from a file…** instead. It replaces all current data, after a confirmation.
 
 ### Also keep `secret.key`
 
-Backups hold the database only. Your Planning Center and Spotify credentials are stored in it **encrypted**, and the key is the file `data/secret.key`. If you move to a new machine, copy `secret.key` along with the database. If the file is missing, the app creates a **new** key on the next start. The new key cannot open the old credentials. The app still starts and you can still sign in, but it treats Planning Center and Spotify as disconnected: the dashboard shows **Reconnect** banners, syncing stops, and the log says which stored credentials cannot be decrypted (names only, never values). To fix it, either put the original `secret.key` back and restart, or reconnect both in **Setup** (enter the Planning Center client ID and secret again, then the Spotify app details and sign in again); the app saves them with the new key. Never delete `secret.key` and never paste it anywhere.
+This applies if you copy `app.db` by hand or with the command line. The **Download backup** button in the app leaves the credentials out on purpose, so a downloaded file needs no `secret.key`; you re-enter the keys after restoring it, as above. A raw copy of `app.db` still holds the credentials, encrypted. Your Planning Center and Spotify credentials are stored in it **encrypted**, and the key is the file `data/secret.key`. If you move a raw copy to a new machine, copy `secret.key` along with the database. If the file is missing, the app creates a **new** key on the next start. The new key cannot open the old credentials. The app still starts and you can still sign in, but it treats Planning Center and Spotify as disconnected: the dashboard shows **Reconnect** banners, syncing stops, and the log says which stored credentials cannot be decrypted (names only, never values). To fix it, either put the original `secret.key` back and restart, or reconnect both in **Setup** (enter the Planning Center client ID and secret again, then the Spotify app details and sign in again); the app saves them with the new key. Never delete `secret.key` and never paste it anywhere.
 
 ### Planning Center says the API version is retired
 

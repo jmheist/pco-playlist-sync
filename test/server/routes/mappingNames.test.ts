@@ -332,6 +332,40 @@ describe('playlist descriptions', () => {
     expect(desc(mapping.spotifyPlaylistId)).toBe('Every song we play');
   });
 
+  it('a songbook description with a URL and punctuation is written unchanged, once, and not again on the next sync', async () => {
+    addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    const text = 'More at https://example.org/worship -- enjoy!';
+    const { mapping } = (await create('songbook', 'Events – Songbook', { description: text })).json<{ mapping: { id: string; spotifyPlaylistId: string } }>();
+    expect(desc(mapping.spotifyPlaylistId)).toBe(text);
+    expect(row(mapping.id).descriptionLastSet).toBe(text);
+    await post('/api/sync/all');
+    await post('/api/sync/all');
+    expect(desc(mapping.spotifyPlaylistId)).toBe(text);
+    expect(puts(mapping.spotifyPlaylistId)).toHaveLength(0);
+  });
+
+  it('swapping to an existing Spotify playlist writes the description there and stores it', async () => {
+    addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    const { mapping } = (await create('setlist', 'Events – Setlist', { description: 'For {plan-title}' })).json<{ mapping: { id: string; spotifyPlaylistId: string } }>();
+    sp.state.playlists.set('ex2', { ownerId: sp.state.me.id, name: 'Other', public: false, trackUris: [], snapshotId: 's', description: 'old' });
+    const res = await patch(`/api/mappings/${mapping.id}`, { playlist: { existingId: 'ex2' }, confirmReplace: true });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(row(mapping.id).spotifyPlaylistId).toBe('ex2');
+    expect(desc('ex2')).toBe('For Night of Prayer');
+    expect(row(mapping.id).descriptionLastSet).toBe('For Night of Prayer');
+  });
+
+  it('swapping to a newly created Spotify playlist writes the description there and stores it', async () => {
+    addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
+    const { mapping } = (await create('setlist', 'Events – Setlist', { description: 'For {plan-title}' })).json<{ mapping: { id: string; spotifyPlaylistId: string } }>();
+    const res = await patch(`/api/mappings/${mapping.id}`, { playlist: { create: { name: 'Fresh' } }, confirmReplace: true });
+    expect(res.statusCode, res.body).toBe(200);
+    const now = row(mapping.id);
+    expect(now.spotifyPlaylistId).not.toBe(mapping.spotifyPlaylistId);
+    expect(desc(now.spotifyPlaylistId)).toBe('For Night of Prayer');
+    expect(now.descriptionLastSet).toBe('For Night of Prayer');
+  });
+
   it('sync rewrites the description when the plan moves, once per change, and audits it', async () => {
     addPlan('p1', new Date('2026-12-13T15:00:00Z'), ['1'], 'Night of Prayer');
     addPlan('p2', new Date('2026-12-20T15:00:00Z'), ['2'], 'Christmas');

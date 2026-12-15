@@ -39,4 +39,26 @@ describe('renderDescription', () => {
     expect(renderDescription('Songs for {plan-title}', null)).toBe('Songs for');
     expect(renderDescription('Just text', null)).toBe('Just text');
   });
+
+  it('with no plan, leaves plain text exactly as written', () => {
+    expect(renderDescription('More at https://example.org/worship', null)).toBe('More at https://example.org/worship');
+    expect(renderDescription('Our songbook -- enjoy!', null)).toBe('Our songbook -- enjoy!');
+    expect(renderDescription('Sing along -', null)).toBe('Sing along -');
+    expect(renderDescription('  Two   spaces  ', null)).toBe('Two spaces');
+  });
+
+  it('with no plan, removes only the placeholder tokens', () => {
+    expect(renderDescription('Songs for {plan-title} - {plan-date} -- enjoy!', null)).toBe('Songs for - -- enjoy!');
+    expect(renderDescription('See https://example.org/a ({plan-date})', null)).toBe('See https://example.org/a ( )');
+  });
+
+  it('never cuts an emoji in half at the limit', () => {
+    const out = renderDescription('x'.repeat(298) + '😀😀😀', null);
+    expect(out.length).toBeLessThanOrEqual(MAX_PLAYLIST_DESCRIPTION);
+    expect(out.endsWith('…')).toBe(true);
+    expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+    const out2 = renderDescription('x'.repeat(297) + '😀😀😀', null);
+    expect(out2).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+    expect(out2.length).toBeLessThanOrEqual(MAX_PLAYLIST_DESCRIPTION);
+  });
 });

@@ -394,12 +394,20 @@ function RestoreConfirm({
 const size = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 function Backups({ isOwner }: { isOwner: boolean }) {
+  const qc = useQueryClient();
   const backups = useQuery({ queryKey: ['backups'], queryFn: api.backups });
   const [asking, setAsking] = useState<string | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const upload = useMutation({ mutationFn: (f: File) => api.uploadBackup(f), onSuccess: (r) => setUploaded(r.file) });
+  const upload = useMutation({
+    mutationFn: (f: File) => api.uploadBackup(f),
+    onMutate: () => setUploaded(null),
+    onSuccess: (r) => {
+      setUploaded(r.file);
+      void qc.invalidateQueries({ queryKey: ['backups'] }); // the filed upload now shows in the list
+    },
+  });
   if (restarting) return <Restarting file={restarting} />;
   return (
     <>
@@ -421,7 +429,10 @@ function Backups({ isOwner }: { isOwner: boolean }) {
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';
-                if (f) upload.mutate(f);
+                if (f) {
+                  upload.reset(); // a new upload starts without the last one's error
+                  upload.mutate(f);
+                }
               }}
             />
           </div>

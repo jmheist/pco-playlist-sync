@@ -294,6 +294,28 @@ describe('Settings', () => {
     expect(calls.some((c) => c.path.endsWith('/restore'))).toBe(false);
   });
 
+  it('refreshes the backups list after an upload and clears the old error when a new upload starts', async () => {
+    let uploads = 0;
+    const calls = base({
+      'POST /api/backups/upload': () => {
+        uploads += 1;
+        if (uploads === 1) return reply(400, { code: 'not_a_backup', error: 'That file is not a backup from this app.' });
+        return { file: 'uploaded-2026-12-15.db' };
+      },
+    });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByText('app-2026-12-08.db');
+    const listCalls = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/backups').length;
+    const input = screen.getByLabelText('Restore from a file…');
+    await userEvent.upload(input, new File(['x'], 'a.db'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a backup from this app.');
+    const before = listCalls();
+    await userEvent.upload(input, new File(['y'], 'b.db'));
+    expect(await screen.findByText('Restore the uploaded file?')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+  });
+
   it('shows the version and an available update on the Backups and version tab', async () => {
     base({
       'GET /api/updates': { current: '1.2.0', channel: 'stable', update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } },

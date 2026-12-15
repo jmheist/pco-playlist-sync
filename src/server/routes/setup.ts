@@ -37,10 +37,11 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: RouteCtx): void {
       if (userCount() > 0) throw new ApiError(403, 'owner_exists', 'Setup has already created an owner');
       const s = ctx.services;
       if (s.restarting) throw new ApiError(409, 'restart_in_progress', 'A restore is already in progress');
-      const { tmpPath, meta } = await receiveBackupUpload(req, ctx);
+      const { tmpPath, meta } = await receiveBackupUpload(req, ctx, { requireOwner: true });
       let restoreFrom: string;
       try {
         if (userCount() > 0) throw new ApiError(403, 'owner_exists', 'Setup has already created an owner');
+        if (s.restarting) throw new ApiError(409, 'restart_in_progress', 'A restore is already in progress');
         restoreFrom = join(backupDirOf(ctx), adoptUploadedBackup(tmpPath, backupDirOf(ctx), meta));
       } catch (e) {
         rmSync(tmpPath, { force: true });

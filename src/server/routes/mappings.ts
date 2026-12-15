@@ -565,6 +565,9 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
         changes.name = p.name;
         changes.isPublic = p.public;
         if (m.attentionReason === 'playlist_missing') Object.assign(changes, { state: 'ok', attentionReason: null });
+        // The new playlist gets the description too (it carries the old one's text or the default line otherwise).
+        const template = changes.descriptionTemplate !== undefined ? changes.descriptionTemplate : m.descriptionTemplate;
+        if (wantedDescription === undefined && template) wantedDescription = renderDescriptionNow(template, await currentNamePlans(m));
       }
     }
 

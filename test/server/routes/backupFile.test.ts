@@ -11,6 +11,7 @@ import { createAppServices } from '../../../src/server/services.js';
 import { buildRouteTestApp, connectPco, OWNER, sessionCookieOf, setupOwner, useMockServers } from '../../helpers/app.js';
 import { trackDb } from '../../helpers/db.js';
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 
 useMockServers();
 
@@ -114,6 +115,59 @@ describe('POST /api/backups/upload', () => {
     expect(readdirSync(backupDir)).toEqual([]);
   });
 
+  it('refuses a truncated copy of a valid backup (400 not_a_backup) and files nothing', async () => {
+    const { app, dbPath, backupDir, dataDir } = await uploadFixture();
+    const bytes = dbBytes(dbPath, join(backupDir, '..', 'scratch'));
+    const res = await app.inject({
+      method: 'POST', url: '/api/backups/upload', headers: { cookie: await cookieFor(app), ...octet }, payload: bytes.subarray(0, bytes.length - 8192),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'not_a_backup' });
+    expect(readdirSync(backupDir)).toEqual([]);
+    expect(existsSync(join(dataDir, 'tmp')) ? readdirSync(join(dataDir, 'tmp')) : []).toEqual([]);
+  });
+
+  it('refuses a copy with a damaged page even though schema_meta still reads (quick_check)', async () => {
+    const { app, dbPath, backupDir } = await uploadFixture();
+    const file = createBackup(dbPath, join(backupDir, '..', 'scratch'), { schemaVersion: 1, appVersion: '0.0.0-test' });
+    const d = new Database(file, { readonly: true });
+    const root = (d.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'users'").get() as { rootpage: number }).rootpage;
+    const pageSize = d.pragma('page_size', { simple: true }) as number;
+    d.close();
+    const bytes = readFileSync(file);
+    bytes.fill(0xff, (root - 1) * pageSize, (root - 1) * pageSize + 64); // scribble over the users table's first page
+    const res = await app.inject({ method: 'POST', url: '/api/backups/upload', headers: { cookie: await cookieFor(app), ...octet }, payload: bytes });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'not_a_backup', error: expect.stringMatching(/complete backup/) });
+    expect(readdirSync(backupDir)).toEqual([]);
+  });
+
+  it('refuses a file that has schema_meta but not the core tables', async () => {
+    const { app, dataDir, backupDir } = await uploadFixture();
+    const f = join(dataDir, 'partial.db');
+    const d = new Database(f);
+    d.exec("CREATE TABLE schema_meta (id integer PRIMARY KEY, schema_version integer NOT NULL, compat_floor integer NOT NULL, app_version text NOT NULL); INSERT INTO schema_meta VALUES (1, 1, 1, '0.0.0')");
+    d.close();
+    const res = await app.inject({ method: 'POST', url: '/api/backups/upload', headers: { cookie: await cookieFor(app), ...octet }, payload: readFileSync(f) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('not_a_backup');
+    expect(readdirSync(backupDir)).toEqual([]);
+  });
+
+  it('keeps a very long app version out of the stored file name', async () => {
+    const { app, dbPath, backupDir } = await uploadFixture();
+    const file = createBackup(dbPath, join(backupDir, '..', 'scratch'), { schemaVersion: 1, appVersion: '0.0.0-test' });
+    const d = new Database(file);
+    d.prepare('UPDATE schema_meta SET app_version = ? WHERE id = 1').run('9.'.repeat(200));
+    d.close();
+    const res = await app.inject({ method: 'POST', url: '/api/backups/upload', headers: { cookie: await cookieFor(app), ...octet }, payload: readFileSync(file) });
+    expect(res.statusCode, res.body).toBe(200);
+    const name = res.json<{ file: string }>().file;
+    expect(name.length).toBeLessThan(120);
+    expect(name).toMatch(/^app-9\.9\.[^-]*-uploaded-s\d+-/);
+    expect((await app.inject({ method: 'GET', url: '/api/backups', headers: { cookie: await cookieFor(app) } })).json<{ file: string }[]>().map((b) => b.file)).toContain(name);
+  });
+
   it('refuses a backup from a newer schema with 409 backup_too_new', async () => {
     const { app, dbPath, backupDir } = await uploadFixture();
     const res = await app.inject({
@@ -179,6 +233,51 @@ describe('POST /api/setup/restore', () => {
     expect(restarts[0]!.restoreFrom).toBe(join(backupDir, readdirSync(backupDir)[0]!));
     // From here the app answers 503 until the process restarts.
     expect((await app.inject({ method: 'GET', url: '/api/setup/status' })).statusCode).toBe(503);
+  });
+
+  it('refuses a truncated copy of a valid backup and restores nothing', async () => {
+    const source = await buildRouteTestApp();
+    await setupOwner(source.app);
+    const bytes = dbBytes(join(source.dataDir, 'app.db'), join(source.dataDir, 'scratch'));
+    const { app, backupDir, restarts } = await buildRouteTestApp();
+    const res = await app.inject({ method: 'POST', url: '/api/setup/restore', headers: octet, payload: bytes.subarray(0, bytes.length - 8192) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('not_a_backup');
+    expect(readdirSync(backupDir)).toEqual([]);
+    expect(restarts).toEqual([]);
+  });
+
+  it('refuses a backup with no owner account (400 not_a_backup) and restores nothing', async () => {
+    const source = await buildRouteTestApp(); // never set up: no users
+    const bytes = dbBytes(join(source.dataDir, 'app.db'), join(source.dataDir, 'scratch'));
+    const { app, backupDir, restarts, dataDir } = await buildRouteTestApp();
+    const res = await app.inject({ method: 'POST', url: '/api/setup/restore', headers: octet, payload: bytes });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'not_a_backup', error: expect.stringMatching(/no owner account/i) });
+    expect(readdirSync(backupDir)).toEqual([]);
+    expect(restarts).toEqual([]);
+    expect(existsSync(join(dataDir, 'tmp')) ? readdirSync(join(dataDir, 'tmp')) : []).toEqual([]);
+  });
+
+  it('refuses with 409 when another restore starts while the file is still uploading, and cleans up', async () => {
+    const source = await buildRouteTestApp();
+    await setupOwner(source.app);
+    const bytes = dbBytes(join(source.dataDir, 'app.db'), join(source.dataDir, 'scratch'));
+    const { app, backupDir, restarts, services, dataDir } = await buildRouteTestApp();
+    const half = Math.floor(bytes.length / 2);
+    const body = Readable.from(
+      (async function* () {
+        yield bytes.subarray(0, half);
+        services.restarting = true; // a restore starts elsewhere mid-upload
+        yield bytes.subarray(half);
+      })(),
+    );
+    const res = await app.inject({ method: 'POST', url: '/api/setup/restore', headers: octet, payload: body });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().code).toBe('restart_in_progress');
+    expect(readdirSync(backupDir)).toEqual([]);
+    expect(restarts).toEqual([]);
+    expect(existsSync(join(dataDir, 'tmp')) ? readdirSync(join(dataDir, 'tmp')) : []).toEqual([]);
   });
 
   it('refuses once an owner exists (403 owner_exists) and files nothing', async () => {

@@ -26,7 +26,11 @@ export function registerUploadParser(scope: FastifyInstance): void {
  * Writes the request body to a temp file (never more than the limit), checks it is a backup this app can read, and
  * returns the temp path. Every failure removes the temp file first. The caller owns the file after success.
  */
-export async function receiveBackupUpload(req: FastifyRequest, ctx: RouteCtx): Promise<{ tmpPath: string; meta: BackupMeta }> {
+export async function receiveBackupUpload(
+  req: FastifyRequest,
+  ctx: RouteCtx,
+  opts: { requireOwner?: boolean } = {},
+): Promise<{ tmpPath: string; meta: BackupMeta }> {
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > MAX_BACKUP_UPLOAD_BYTES) throw tooLarge();
   const body = req.body as Readable | undefined;
@@ -47,14 +51,14 @@ export async function receiveBackupUpload(req: FastifyRequest, ctx: RouteCtx): P
   try {
     await pipeline(body, limit, createWriteStream(tmpPath, { flags: 'wx' }));
     if (seen === 0) throw notABackup();
-    const meta = inspectBackupFile(tmpPath);
+    const meta = inspectBackupFile(tmpPath, opts);
     if (meta.schemaVersion > SCHEMA_VERSION) {
       throw new ApiError(409, 'backup_too_new', 'This backup is from a newer version of the app. Update this install first.');
     }
     return { tmpPath, meta };
   } catch (e) {
     rmSync(tmpPath, { force: true });
-    if (e instanceof BackupFileError) throw notABackup();
+    if (e instanceof BackupFileError) throw new ApiError(400, 'not_a_backup', e.message);
     throw e;
   }
 }
