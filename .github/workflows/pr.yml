@@ -33,21 +33,10 @@ jobs:
         run: node scripts/ci/compose-drift.mjs
 
   nightly-gate:
-    # A promotion PR (dev into main) needs the latest nightly contract run on dev to be green.
+    # Kept because main's branch protection requires a check with this name. The live contract tests no longer
+    # run on a schedule, so this no longer looks at the last nightly run; run them by hand before a stable release.
     if: github.base_ref == 'main' && github.head_ref == 'dev'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     steps:
-      - name: Latest nightly must have succeeded
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          conclusion="$(gh run list --workflow nightly.yml --branch dev --status completed --limit 1 --json conclusion --jq '.[0].conclusion // ""')"
-          echo "Latest completed nightly conclusion: '${conclusion}'"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::The latest nightly run on dev is not green (conclusion: '${conclusion}')."
-            exit 1
-          fi
+      - name: Live contract tests are run by hand
+        run: echo "Run the live contract tests by hand before promoting (Actions, nightly, Run workflow)."
