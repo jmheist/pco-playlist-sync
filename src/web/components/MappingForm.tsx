@@ -5,6 +5,7 @@ import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync,
 import { namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
 import { PlanChecklist, usePlanWindow } from './PlanChecklist';
+import { descriptionReady, PlaylistDescriptionField } from './PlaylistDescriptionField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from './PlaylistPicker';
 
 const TYPES: { value: PlaylistType; label: string; hint: string }[] = [
@@ -38,6 +39,8 @@ export interface MappingFormInitial {
   weeksBack: number;
   weeksAhead: number;
   name: string;
+  /** The description as typed (blank = the default line). */
+  description?: string;
   isPublic: boolean;
 }
 
@@ -58,6 +61,7 @@ export function MappingForm({ onSaved, initial }: Props) {
   const [playlist, setPlaylist] = useState<PickerValue>(
     initial ? { kind: 'create', name: initial.name, isPublic: initial.isPublic } : null,
   );
+  const [description, setDescription] = useState(initial?.description ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
@@ -99,6 +103,7 @@ export function MappingForm({ onSaved, initial }: Props) {
       void qc.invalidateQueries({ queryKey: ['review-count'] });
       setPlaylist(null);
       setPlanIds([]);
+      setDescription('');
       setError(null);
       onSaved?.(result);
     },
@@ -123,6 +128,7 @@ export function MappingForm({ onSaved, initial }: Props) {
     (type !== 'plan' || planIds.length > 0) &&
     (!songbook || (weeksValid(weeksBack) && weeksValid(weeksAhead))) &&
     pickerReady(playlist, suggestedName, type, planCount) &&
+    descriptionReady(description, type) &&
     !save.isPending;
 
   function submit(e: FormEvent) {
@@ -134,6 +140,7 @@ export function MappingForm({ onSaved, initial }: Props) {
       serviceTypeId,
       ...(type === 'plan' ? { planIds } : {}),
       playlist: toPlaylistChoice(playlist, suggestedName),
+      ...(description.trim() !== '' ? { description: description.trim() } : {}),
       ...(songbook ? { weeksBack: Number(weeksBack), weeksAhead: Number(weeksAhead) } : {}),
       confirmReplace: playlist.kind === 'existing' && playlist.confirmed,
     });
@@ -239,6 +246,8 @@ export function MappingForm({ onSaved, initial }: Props) {
         previewPlan={namePlan}
         planCount={planCount}
       />
+
+      <PlaylistDescriptionField id={`${id}-description`} value={description} onChange={setDescription} type={type} />
 
       {error && (
         <p className="error" role="alert">

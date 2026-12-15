@@ -118,12 +118,16 @@ export interface CreateMapping {
   /** Plans playlists: 1 to 20 plans. */
   planIds?: string[];
   playlist: PlaylistChoice;
+  /** The description template; omitted or blank = the default line. */
+  description?: string | null;
   weeksBack?: number;
   weeksAhead?: number;
   confirmReplace: boolean;
 }
 export interface UpdateMapping {
   name?: string;
+  /** The description template; null = back to the default line. */
+  description?: string | null;
   /** Follow another service type (a plan playlist also needs planId from it). */
   serviceTypeId?: string;
   /** Plan playlists: follow another plan. */
