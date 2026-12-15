@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
+import { mappings } from '../db/schema.js';
 import type { SecretStore } from '../secrets/crypto.js';
+import type { Settings } from '../settings/settings.js';
 import { audit, type Actor } from '../audit/audit.js';
 
 export const SPOTIFY_SCOPES =
@@ -27,6 +29,26 @@ export class SpotifyUnavailableError extends Error {
   }
 }
 
+/** Sign-in used a different Spotify account than the one the playlists belong to; nothing was changed. */
+export class SpotifyAccountMismatchError extends Error {
+  readonly displayName: string;
+  constructor(displayName: string) {
+    super(
+      `This is a different Spotify account (${displayName}). Your playlists belong to the account you signed in with before, so nothing was changed. Sign in with that account.`,
+    );
+    this.name = 'SpotifyAccountMismatchError';
+    this.displayName = displayName;
+  }
+}
+
+export type SpotifyReturnTo = 'setup' | 'settings';
+
+/** Where a failed sign-in was meant to return to (set on errors from completeAuth once the state was recognised). */
+export function returnToOf(e: unknown): SpotifyReturnTo {
+  const r = (e as { returnTo?: unknown } | null)?.returnTo;
+  return r === 'settings' ? 'settings' : 'setup';
+}
+
 /** Redirect URI to register with Spotify and send in the authorize request. */
 export function redirectUriFor(cfg: Config, reqIsHttps: boolean, host: string): string {
   const publicHttps = cfg.publicUrl !== null && /^https:\/\//i.test(cfg.publicUrl);
@@ -40,6 +62,8 @@ export function redirectUriFor(cfg: Config, reqIsHttps: boolean, host: string): 
 export interface SpotifyAuthDeps {
   db: Db;
   secrets: SecretStore;
+  /** Remembers which Spotify account owns the playlists. Optional so callers that never sign in can omit it. */
+  settings?: Settings;
   accountsBaseUrl?: string;
   apiBaseUrl?: string;
   fetch?: typeof fetch;
@@ -49,8 +73,11 @@ export interface SpotifyAuthDeps {
 export type CompleteAuthInput = { callbackUrl: string } | { code: string; state: string };
 
 export interface SpotifyAuth {
-  startAuth(redirectUri: string): { authorizeUrl: string; state: string };
-  completeAuth(input: CompleteAuthInput, actor: Actor): Promise<{ userId: string; displayName: string }>;
+  startAuth(redirectUri: string, returnTo?: SpotifyReturnTo): { authorizeUrl: string; state: string };
+  completeAuth(
+    input: CompleteAuthInput,
+    actor: Actor,
+  ): Promise<{ userId: string; displayName: string; returnTo: SpotifyReturnTo }>;
   getAccessToken(): Promise<string>;
   /** Refreshes now regardless of the stored expiry (e.g. after a 401); shares an in-flight refresh. */
   forceRefresh(): Promise<string>;
@@ -59,6 +86,7 @@ export interface SpotifyAuth {
 interface Pending {
   verifier: string;
   redirectUri: string;
+  returnTo: SpotifyReturnTo;
   expiresAt: number;
 }
 
@@ -71,7 +99,7 @@ interface TokenResponse {
 const b64url = (b: Buffer) => b.toString('base64url');
 
 export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
-  const { db, secrets } = deps;
+  const { db, secrets, settings } = deps;
   const accountsBase = (deps.accountsBaseUrl ?? 'https://accounts.spotify.com').replace(/\/+$/, '');
   const apiBase = (deps.apiBaseUrl ?? 'https://api.spotify.com').replace(/\/+$/, '');
   const doFetch = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -84,7 +112,7 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
     for (const [k, v] of pending) if (v.expiresAt <= t) pending.delete(k);
   }
 
-  function startAuth(redirectUri: string) {
+  function startAuth(redirectUri: string, returnTo: SpotifyReturnTo = 'setup') {
     const t = now().getTime();
     sweep(t);
     const clientId = secrets.get('spotify.clientId');
@@ -92,7 +120,7 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
     const verifier = b64url(randomBytes(64));
     const challenge = b64url(createHash('sha256').update(verifier).digest());
     const state = b64url(randomBytes(32));
-    pending.set(state, { verifier, redirectUri, expiresAt: t + PENDING_TTL_MS });
+    pending.set(state, { verifier, redirectUri, returnTo, expiresAt: t + PENDING_TTL_MS });
     const url = new URL(`${accountsBase}/authorize`);
     url.search = new URLSearchParams({
       client_id: clientId,
@@ -169,6 +197,16 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
     if (!entry || entry.expiresAt <= now().getTime()) {
       throw new Error('Unknown or expired sign-in state; start the connection again');
     }
+    try {
+      return await finishAuth(entry, code, oauthError, actor);
+    } catch (e) {
+      // The state is spent, so tell the caller where this flow was meant to return to.
+      if (e instanceof Error) (e as Error & { returnTo?: SpotifyReturnTo }).returnTo = entry.returnTo;
+      throw e;
+    }
+  }
+
+  async function finishAuth(entry: Pending, code: string | null, oauthError: string | null, actor: Actor) {
     if (oauthError) throw new Error(`Spotify declined the sign-in: ${oauthError}`);
     if (!code) throw new Error('The callback URL has no authorization code');
     const clientId = secrets.get('spotify.clientId');
@@ -196,7 +234,15 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
     const me = (await meRes.json()) as { id: string; display_name?: string | null };
     const displayName = me.display_name || me.id;
 
+    // Playlists belong to one Spotify account. A different one would strand them, so it is refused while any
+    // exist; nothing is saved.
+    const known = settings?.get('spotifyUserId') ?? null;
+    if (known && known !== me.id && db.select({ id: mappings.id }).from(mappings).limit(1).get()) {
+      throw new SpotifyAccountMismatchError(displayName);
+    }
+
     saveTokens(tokens);
+    if (settings && known !== me.id) settings.set('spotifyUserId', me.id, actor);
     brokenAudited = false;
     audit(db, {
       actor,
@@ -205,7 +251,7 @@ export function createSpotifyAuth(deps: SpotifyAuthDeps): SpotifyAuth {
       targetId: me.id,
       after: { userId: me.id, displayName },
     });
-    return { userId: me.id, displayName };
+    return { userId: me.id, displayName, returnTo: entry.returnTo };
   }
 
   async function refresh(): Promise<string> {

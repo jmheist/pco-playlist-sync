@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { queryAudit } from '../../../src/server/audit/audit.js';
-import { secrets as secretsTable } from '../../../src/server/db/schema.js';
+import { mappings, secrets as secretsTable } from '../../../src/server/db/schema.js';
 import { PCO_TOKEN_PAGE_URL } from '../../../src/server/pco/http.js';
 import { PCO_MOCK_BASE } from '../../mocks/pco.js';
 import { SPOTIFY_API_BASE } from '../../mocks/spotify.js';
@@ -76,6 +76,7 @@ describe('setup flow', () => {
       },
       spotify: {
         appConfigured: true,
+        clientId: 'client-id',
         connected: true,
         displayName: 'Example Worship',
         needsReconnect: false,
@@ -272,6 +273,74 @@ describe('Spotify connection', () => {
     expect(denied.headers.location).toBe('/setup?spotifyError=denied');
     const stale = await app.inject({ method: 'GET', url: '/callback?code=abc&state=unknown' });
     expect(stale.headers.location).toBe('/setup?spotifyError=failed');
+  });
+
+  describe('return destination and account guard', () => {
+    const direct = async () => {
+      const t = await buildRouteTestApp({ config: { publicUrl: 'https://sync.example.org' } });
+      const cookie = await setupOwner(t.app);
+      await t.app.inject({
+        method: 'PUT',
+        url: '/api/connections/spotify/app',
+        headers: { cookie },
+        payload: { clientId: 'client-id', clientSecret: 'client-secret' },
+      });
+      const start = async (payload?: unknown) =>
+        t.app.inject({ method: 'POST', url: '/api/connections/spotify/start', headers: { cookie }, ...(payload ? { payload } : {}) });
+      const stateOf = async (payload?: unknown) =>
+        new URL((await start(payload)).json().authorizeUrl).searchParams.get('state');
+      return { ...t, cookie, start, stateOf };
+    };
+    const strand = (t: Awaited<ReturnType<typeof direct>>) => {
+      t.services.settings.set('spotifyUserId', 'someone-else', { kind: 'system' });
+      t.services.db.insert(mappings).values({ id: 'm1', type: 'songbook', name: 'M', serviceTypeId: 'st', spotifyPlaylistId: 'sp1' }).run();
+    };
+
+    it('redirects to Settings when the flow started there, and on failure keeps that destination', async () => {
+      const t = await direct();
+      const ok = await t.app.inject({ method: 'GET', url: `/callback?code=abc&state=${await t.stateOf({ returnTo: 'settings' })}` });
+      expect(ok.statusCode).toBe(302);
+      expect(ok.headers.location).toBe('/settings?tab=connections');
+      const denied = await t.app.inject({ method: 'GET', url: `/callback?error=access_denied&state=${await t.stateOf({ returnTo: 'settings' })}` });
+      expect(denied.headers.location).toBe('/settings?tab=connections&spotifyError=denied');
+      const bad = await t.app.inject({ method: 'GET', url: `/callback?state=${await t.stateOf({ returnTo: 'settings' })}` });
+      expect(bad.headers.location).toBe('/settings?tab=connections&spotifyError=failed');
+    });
+
+    it('reports a different account as spotifyError=account', async () => {
+      const t = await direct();
+      strand(t);
+      const cb = await t.app.inject({ method: 'GET', url: `/callback?code=abc&state=${await t.stateOf({ returnTo: 'settings' })}` });
+      expect(cb.headers.location).toBe('/settings?tab=connections&spotifyError=account');
+      const setup = await t.app.inject({ method: 'GET', url: `/callback?code=abc&state=${await t.stateOf()}` });
+      expect(setup.headers.location).toBe('/setup?spotifyError=account');
+    });
+
+    it('POST complete maps a different account to 409 spotify_account_mismatch', async () => {
+      const t = await direct();
+      strand(t);
+      const state = await t.stateOf();
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/api/connections/spotify/complete',
+        headers: { cookie: t.cookie },
+        payload: { callbackUrl: `http://127.0.0.1:8888/callback?code=abc&state=${state}` },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().code).toBe('spotify_account_mismatch');
+    });
+
+    it('rejects an unknown returnTo with 400', async () => {
+      const t = await direct();
+      expect((await t.start({ returnTo: 'elsewhere' })).statusCode).toBe(400);
+    });
+
+    it('GET /api/connections shows the client ID but never a secret', async () => {
+      const t = await direct();
+      const body = (await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: t.cookie } })).json();
+      expect(body.spotify.clientId).toBe('client-id');
+      expect(JSON.stringify(body)).not.toContain('client-secret');
+    });
   });
 
   it('a bad pasted callback URL is a 400', async () => {

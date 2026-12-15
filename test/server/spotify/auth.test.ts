@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from
 import { setupServer } from 'msw/node';
 import { createHash, randomBytes } from 'node:crypto';
 import { makeTestDb } from '../../helpers/db.js';
+import { createSettings } from '../../../src/server/settings/settings.js';
+import { mappings } from '../../../src/server/db/schema.js';
 import { createSecretStore, type SecretStore } from '../../../src/server/secrets/crypto.js';
 import { queryAudit } from '../../../src/server/audit/audit.js';
 import type { Db } from '../../../src/server/db/client.js';
@@ -9,6 +11,7 @@ import { loadConfig, type Config } from '../../../src/server/config.js';
 import {
   createSpotifyAuth,
   redirectUriFor,
+  SpotifyAccountMismatchError,
   SpotifyAuthBrokenError,
   SpotifyUnavailableError,
   SPOTIFY_SCOPES,
@@ -79,7 +82,7 @@ describe('startAuth', () => {
 describe('completeAuth', () => {
   it('completes from a pasted full callback URL, stores tokens, audits without secrets', async () => {
     const { authorizeUrl, result } = await connect();
-    expect(result).toEqual({ userId: 'spotify_user_1', displayName: 'Example Worship' });
+    expect(result).toEqual({ userId: 'spotify_user_1', displayName: 'Example Worship', returnTo: 'setup' });
     expect(secrets.get('spotify.refreshToken')).toBe('refresh-1');
     expect(secrets.get('spotify.accessToken')).toBe('access-1');
     expect(secrets.get('spotify.accessTokenExpiresAt')).toBe(String(clock.getTime() + 3600_000));
@@ -229,5 +232,51 @@ describe('getAccessToken', () => {
     await expectTransient(() => {
       mock.state.tokenStatusNext = 429;
     }, 2000);
+  });
+});
+
+describe('account guard and return destination', () => {
+  const withSettings = () => {
+    const settings = createSettings(db);
+    return { settings, auth: createSpotifyAuth({ db, secrets, settings, now: () => clock }) };
+  };
+  const finish = (auth: ReturnType<typeof setup>, returnTo?: 'setup' | 'settings') => {
+    const { state } = auth.startAuth(REDIRECT, returnTo);
+    return auth.completeAuth({ callbackUrl: `${REDIRECT}?code=abc&state=${state}` }, { kind: 'system' });
+  };
+  const addMapping = () =>
+    db.insert(mappings).values({ id: 'm1', type: 'songbook', name: 'M', serviceTypeId: 'st', spotifyPlaylistId: 'sp1' }).run();
+
+  it('refuses a different Spotify account while playlists exist', async () => {
+    const { settings, auth } = withSettings();
+    settings.set('spotifyUserId', 'old-user', { kind: 'system' });
+    addMapping();
+    mock.state.me = { id: 'new-user', display_name: 'New Person' };
+    const err = await finish(auth).catch((e) => e);
+    expect(err).toBeInstanceOf(SpotifyAccountMismatchError);
+    expect(err.displayName).toBe('New Person');
+    expect(secrets.get('spotify.refreshToken')).toBeNull();
+    expect(settings.get('spotifyUserId')).toBe('old-user');
+  });
+
+  it('allows a different account when there are no playlists', async () => {
+    const { settings, auth } = withSettings();
+    settings.set('spotifyUserId', 'old-user', { kind: 'system' });
+    mock.state.me = { id: 'new-user', display_name: 'New Person' };
+    await expect(finish(auth)).resolves.toMatchObject({ userId: 'new-user' });
+    expect(settings.get('spotifyUserId')).toBe('new-user');
+  });
+
+  it('learns the account on first sign-in', async () => {
+    const { settings, auth } = withSettings();
+    expect(settings.get('spotifyUserId')).toBeNull();
+    const r = await finish(auth);
+    expect(settings.get('spotifyUserId')).toBe(r.userId);
+  });
+
+  it('returns the returnTo given at start', async () => {
+    const { auth } = withSettings();
+    expect((await finish(auth, 'settings')).returnTo).toBe('settings');
+    expect((await finish(auth)).returnTo).toBe('setup');
   });
 });
