@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { useLocation } from 'react-router';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { Appearance } from './Appearance';
@@ -619,19 +619,27 @@ function useFocusSkipWords() {
 }
 
 const TABS = [
-  { key: 'sync', label: 'Sync and matching' },
+  { key: 'sync', label: 'Sync' },
   { key: 'connections', label: 'Connections' },
-  { key: 'users', label: 'Users' },
+  { key: 'people', label: 'People' },
   { key: 'appearance', label: 'Appearance' },
-  { key: 'keys', label: 'API keys' },
-  { key: 'password', label: 'Password' },
   { key: 'backups', label: 'Backups and version' },
   { key: 'logs', label: 'Logs' },
 ];
 
+/** Tabs that were merged into another: their old addresses open the tab that holds them now. */
+const MOVED_TABS: Record<string, string> = { keys: 'connections', password: 'people', users: 'people' };
+
 export function Settings() {
   useFocusSkipWords();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const [params] = useSearchParams();
+  const moved = MOVED_TABS[params.get('tab') ?? ''];
+  if (moved) {
+    const next = new URLSearchParams(params);
+    next.set('tab', moved);
+    return <Navigate to={`/settings?${next.toString()}`} replace />;
+  }
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
@@ -639,27 +647,25 @@ export function Settings() {
         {(current) => {
           switch (current) {
             case 'connections':
-              return <Connections />;
-            case 'users':
-              return <Users />;
+              return (
+                <>
+                  <Connections />
+                  <h2 className="panel-subhead">API keys</h2>
+                  <ApiKeys />
+                </>
+              );
+            case 'people':
+              return (
+                <>
+                  <Users />
+                  <h2 className="panel-subhead">Change your password</h2>
+                  <ChangePassword />
+                </>
+              );
             case 'logs':
               return <Logs />;
             case 'appearance':
               return <Appearance />;
-            case 'keys':
-              return (
-                <>
-                  <h2>API keys</h2>
-                  <ApiKeys />
-                </>
-              );
-            case 'password':
-              return (
-                <>
-                  <h2>Change password</h2>
-                  <ChangePassword />
-                </>
-              );
             case 'backups':
               return (
                 <>

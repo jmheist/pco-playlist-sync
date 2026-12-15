@@ -34,7 +34,7 @@ To keep Spotify's request limits calm, a sync reuses the tracks it already knows
 
 ### Logs
 
-**Settings** holds the admin pages as tabs, including **Users** (invite people, and for the owner: remove, reset passwords, hand over ownership) and **Logs**. Logs has two tabs of its own: **Sync runs**, what each sync did, and **Audit log**, who changed what in the app (playlists, users, settings, themes). The address `/settings?tab=logs&log=audit` opens the audit log directly; the old `/logs` and `/users` addresses still work.
+**Settings** has six tabs: **Sync**, **Connections** (Planning Center, Spotify and API keys), **People** (the user list, invites and changing your own password; the owner can also remove people, reset passwords and hand over ownership), **Appearance**, **Backups and version**, and **Logs**. Logs has two tabs of its own: **Sync runs**, what each sync did, and **Audit log**, who changed what in the app (playlists, users, settings, themes). The address `/settings?tab=logs&log=audit` opens the audit log directly; the old `/logs` and `/users` addresses still work.
 
 ## Our promises
 

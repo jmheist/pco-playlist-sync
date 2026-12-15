@@ -6,7 +6,7 @@ import { restartPolling, Settings } from '../../src/web/pages/Settings';
 import { BUILTIN_THEMES } from '../../src/shared/theme/builtins';
 import { admin, owner } from './fixtures';
 import { mockApi, renderWithProviders, reply, type Handler } from './helpers';
-import { useLocation } from 'react-router';
+import { Route, Routes, useLocation } from 'react-router';
 
 function Loc() {
   const l = useLocation();
@@ -72,8 +72,8 @@ describe('Settings: stale Spotify error', () => {
       { route: '/settings?tab=connections&spotifyError=failed&x=1' },
     );
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
-    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=password&x=1'));
+    await userEvent.click(screen.getByRole('tab', { name: 'People' }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=people&x=1'));
     expect(screen.getByTestId('loc').textContent).not.toContain('spotifyError');
   });
 });
@@ -116,7 +116,7 @@ describe('Settings: skip words', () => {
 
 describe('Settings: change password', () => {
   const fill = async (current: string, next: string, confirm = next) => {
-    const form = (await screen.findByRole('heading', { name: 'Change password' })).closest('section')!;
+    const form = (await screen.findByRole('heading', { name: 'Change your password' })).closest('section')!;
     await userEvent.type(within(form).getByLabelText('Current password'), current);
     await userEvent.type(within(form).getByLabelText('New password'), next);
     await userEvent.type(within(form).getByLabelText('Confirm password'), confirm);
@@ -125,7 +125,7 @@ describe('Settings: change password', () => {
 
   it('sends the current and new password, then confirms and clears the form', async () => {
     const calls = base({ 'POST /api/auth/password': { __status: 204, body: undefined } });
-    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=people' });
     const form = await fill('old password here', 'a brand new passphrase');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/auth/password')).toBe(true));
@@ -139,7 +139,7 @@ describe('Settings: change password', () => {
 
   it('does not send a new password that is too short or does not match', async () => {
     const calls = base();
-    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=people' });
     const form = await fill('old password here', 'a brand new passphrase', 'something else entirely');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(/don’t match/);
@@ -148,7 +148,7 @@ describe('Settings: change password', () => {
 
   it('shows a friendly error for a wrong current password', async () => {
     base({ 'POST /api/auth/password': { __status: 403, body: { code: 'wrong_password', error: 'The current password is incorrect' } } });
-    renderWithProviders(<Settings />, { route: '/settings?tab=password' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=people' });
     const form = await fill('not it at all', 'a brand new passphrase');
     await userEvent.click(within(form).getByRole('button', { name: 'Change password' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(/current password is incorrect/i);
@@ -196,7 +196,7 @@ describe('Settings', () => {
         return reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY });
       },
     });
-    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=connections' });
     await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(KEY)).toBeInTheDocument();
@@ -211,13 +211,13 @@ describe('Settings', () => {
 
   it('keeps a new API key (and its secret) when you switch tabs and come back', async () => {
     base({ 'POST /api/api-keys': () => reply(201, { id: 'k1', name: 'Companion', prefix: 'pps_abcd', key: KEY }) });
-    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=connections' });
     await userEvent.type(await screen.findByLabelText('Key name'), 'Companion');
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(KEY)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'Password' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'People' }));
     expect(screen.queryByText(KEY)).not.toBeVisible();
-    await userEvent.click(screen.getByRole('tab', { name: 'API keys' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Connections' }));
     expect(screen.getByText(KEY)).toBeVisible();
   });
 
@@ -335,14 +335,14 @@ describe('Settings', () => {
 });
 
 describe('Settings: tabs', () => {
-  const names = ['Sync and matching', 'Connections', 'Users', 'Appearance', 'API keys', 'Password', 'Backups and version', 'Logs'];
+  const names = ['Sync', 'Connections', 'People', 'Appearance', 'Backups and version', 'Logs'];
 
   it('lists the tabs in order, opens Sync and matching, and renders only that panel', async () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings' });
     expect(screen.getByRole('tablist', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(names);
-    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Sync' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Skip plans in every playlist whose title contains')).toBeInTheDocument();
     expect(screen.getByRole('tabpanel')).toHaveAttribute('tabindex', '0');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Sync and matching']);
@@ -351,10 +351,10 @@ describe('Settings: tabs', () => {
 
   it('keeps every panel with its own id; inactive ones are hidden and each tab controls its own', async () => {
     base();
-    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=connections' });
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-    expect(panels).toHaveLength(8);
-    expect(new Set(panels.map((p) => p.id)).size).toBe(8);
+    expect(panels).toHaveLength(6);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
     for (const tab of screen.getAllByRole('tab')) {
       const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
       expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
@@ -379,8 +379,8 @@ describe('Settings: tabs', () => {
 
   it('opens the tab named in the address', async () => {
     base();
-    renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
-    expect(screen.getByRole('tab', { name: 'API keys' })).toHaveAttribute('aria-selected', 'true');
+    renderWithProviders(<Settings />, { route: '/settings?tab=connections' });
+    expect(screen.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Key name')).toBeInTheDocument();
     expect(screen.queryByLabelText('Skip plans in every playlist whose title contains')).not.toBeInTheDocument();
   });
@@ -396,11 +396,12 @@ describe('Settings: tabs', () => {
     expect(screen.queryByRole('link', { name: 'Change the appearance' })).toBeNull();
   });
 
-  it('lists the team in the Users tab, with the invite link', async () => {
+  it('lists the team in the People tab, with the invite link and the password form', async () => {
     base();
-    renderWithProviders(<Settings />, { route: '/settings?tab=users' });
+    renderWithProviders(<Settings />, { route: '/settings?tab=people' });
     const panel = screen.getByRole('tabpanel');
     expect(within(panel).getByRole('heading', { name: 'Users', level: 2 })).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Change your password', level: 2 })).toBeInTheDocument();
     expect(await within(panel).findByText(owner.email)).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Create invite link' })).toBeInTheDocument();
   });
@@ -421,32 +422,55 @@ describe('Settings: tabs', () => {
     expect(await within(panel).findByText('No entries match.')).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=logs&log=audit');
     expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
-    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings\?tab=users$/);
+    await userEvent.click(screen.getByRole('tab', { name: 'People' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings\?tab=people$/);
+  });
+
+  it.each([
+    ['keys', '/settings?tab=connections&x=1'],
+    ['password', '/settings?tab=people&x=1'],
+    ['users', '/settings?tab=people&x=1'],
+  ])('sends the old tab=%s address to the tab that holds it now', async (old, to) => {
+    base();
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/settings"
+          element={
+            <>
+              <Settings />
+              <Loc />
+            </>
+          }
+        />
+      </Routes>,
+      { route: `/settings?tab=${old}&x=1` },
+    );
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(to));
   });
 
   it('falls back to Sync and matching for an unknown tab', async () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=nope' });
-    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Sync' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByLabelText('Skip plans in every playlist whose title contains')).toBeInTheDocument();
   });
 
   it('moves between tabs with the arrow keys, Home and End', async () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings' });
-    screen.getByRole('tab', { name: 'Sync and matching' }).focus();
+    screen.getByRole('tab', { name: 'Sync' }).focus();
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Connections' })).toHaveFocus();
     await userEvent.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Sync' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowLeft}');
     expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Home}');
-    expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Sync' })).toHaveFocus();
   });
 
   it('puts the tab in the address and leaves none for the first tab', async () => {
@@ -460,7 +484,7 @@ describe('Settings: tabs', () => {
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Backups and version' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=backups');
-    await userEvent.click(screen.getByRole('tab', { name: 'Sync and matching' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Sync' }));
     expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings$/);
   });
 
