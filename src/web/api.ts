@@ -64,6 +64,8 @@ export interface Mapping {
   name: string;
   /** The name as typed, with {plan-title}/{plan-date} placeholders; null for a plain name. */
   nameTemplate: string | null;
+  /** The description as typed, with {plan-title}/{plan-date} placeholders; null = the default line. */
+  description: string | null;
   serviceTypeId: string | null;
   serviceTypeName: string | null;
   planId: string | null;
