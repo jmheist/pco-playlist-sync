@@ -1,0 +1,92 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { Connections } from '../../src/web/pages/Connections';
+import { mockApi, renderWithProviders, reply } from './helpers';
+
+const conns = {
+  pco: { connected: true, orgName: 'Cornerstone Church', needsReconnect: false, versionUnsupported: false, tokenPageUrl: 'https://api.planningcenteronline.com/oauth/applications' },
+  spotify: {
+    appConfigured: true,
+    connected: true,
+    displayName: 'Worship Team',
+    clientId: 'client-id-123',
+    needsReconnect: false,
+    premiumRequired: false,
+    redirectUri: 'http://127.0.0.1:3000/api/connections/spotify/callback',
+    mode: 'paste',
+  },
+};
+
+describe('Connections tab', () => {
+  it('shows the org, the client ID and the account, and no secret', async () => {
+    mockApi({ 'GET /api/connections': conns });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    expect(await screen.findByText('Connected to Cornerstone Church.')).toBeInTheDocument();
+    expect(screen.getByText(/client-id-123/)).toBeInTheDocument();
+    expect(screen.getByText(/Worship Team/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Spotify' })).toBeInTheDocument();
+    expect(screen.queryByText(/secret/i)).not.toBeInTheDocument();
+  });
+
+  it('changes the Planning Center keys', async () => {
+    const calls = mockApi({
+      'GET /api/connections': conns,
+      'PUT /api/connections/pco': { connected: true, orgName: 'Cornerstone Church', timeZone: 'America/Chicago' },
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
+    await userEvent.type(screen.getByLabelText('Client ID'), '  app-1 ');
+    await userEvent.type(screen.getByLabelText('Secret'), ' sec-1  ');
+    await userEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByText('Saved. Connected to Cornerstone Church.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ appId: 'app-1', secret: 'sec-1' });
+    expect(screen.queryByRole('button', { name: 'Test and save' })).not.toBeInTheDocument();
+  });
+
+  it('opens the sign-in right after new app keys when Spotify is signed out', async () => {
+    const calls = mockApi({
+      'GET /api/connections': conns,
+      'PUT /api/connections/spotify/app': { appConfigured: true, connected: false },
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change app keys' }));
+    await userEvent.type(screen.getByLabelText('Client ID'), 'new-id');
+    await userEvent.type(screen.getByLabelText('Client secret'), 'new-secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Save app details' }));
+    expect(await screen.findByRole('button', { name: 'Sign in to Spotify' })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ clientId: 'new-id', clientSecret: 'new-secret' });
+  });
+
+  it('signs in again and asks to come back to Settings', async () => {
+    const calls = mockApi({
+      'GET /api/connections': conns,
+      'POST /api/connections/spotify/start': { authorizeUrl: 'https://accounts.spotify.com/authorize?x=1', redirectUri: conns.spotify.redirectUri, mode: 'paste' },
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in to Spotify' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/connections/spotify/start')?.body).toEqual({ returnTo: 'settings' }));
+  });
+
+  it('shows the server message when a different Spotify account is used', async () => {
+    mockApi({
+      'GET /api/connections': conns,
+      'POST /api/connections/spotify/start': { authorizeUrl: 'https://accounts.spotify.com/authorize?x=1', redirectUri: conns.spotify.redirectUri, mode: 'paste' },
+      'POST /api/connections/spotify/complete': reply(409, { code: 'spotify_account_mismatch', error: 'That is a different Spotify account.' }),
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in to Spotify' }));
+    await userEvent.type(await screen.findByLabelText('Paste the address you landed on'), 'http://127.0.0.1:3000/cb?code=abc');
+    await userEvent.click(screen.getByRole('button', { name: 'Finish sign-in' }));
+    expect(await screen.findByText('That is a different Spotify account.')).toBeInTheDocument();
+  });
+
+  it('shows the account message for ?spotifyError=account', async () => {
+    mockApi({ 'GET /api/connections': conns });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections&spotifyError=account' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was a different Spotify account.');
+  });
+});

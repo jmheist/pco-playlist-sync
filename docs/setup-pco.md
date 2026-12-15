@@ -41,4 +41,6 @@ Service types, plans and plan times, the songs in each plan (title, author, CCLI
 
 The token is stored encrypted on your machine. See [SECURITY.md](../SECURITY.md).
 
+To change these keys later, open **Settings → Connections**.
+
 Next: [set up Spotify](setup-spotify.md).

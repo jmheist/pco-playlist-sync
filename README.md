@@ -127,7 +127,7 @@ These are environment variables in the `.env` file next to `compose.yaml`. Most 
 | `PORT` | `8888` | The port **inside** the container. Leave this alone and use `PPS_PORT`. |
 | `DATA_DIR` | `/data` | Where the app keeps its data inside the container. Leave this alone. |
 
-Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**, on the **Sync and matching** tab.
+Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**, on the **Sync and matching** tab. The Planning Center and Spotify keys are under **Settings → Connections**.
 
 ### HTTPS
 

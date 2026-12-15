@@ -18,6 +18,11 @@ test('settings: one section at a time, and the address remembers the tab', async
   await page.reload();
   await expect(page.getByRole('tab', { name: 'API keys', selected: true })).toBeVisible();
 
+  await page.goto('/settings?tab=connections');
+  await expect(page.getByRole('tab', { name: 'Connections', selected: true })).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Planning Center' })).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Spotify' })).toBeVisible();
+
   await page.getByRole('tab', { name: 'Appearance' }).click();
   await expect(page).toHaveURL(/\/settings\?tab=appearance$/);
   await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Cornerstone Worship' })).toBeVisible();

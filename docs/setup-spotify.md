@@ -50,6 +50,8 @@ If you reach the app over HTTPS and the redirect address in your Spotify app is 
 
 Spotify can end the connection (for example if you change your password or remove the app under your Spotify account's apps). The dashboard then shows a banner. Choose **Reconnect Spotify** and repeat the sign-in.
 
+To change the app keys or sign in again later, open **Settings → Connections**.
+
 ## Tips
 
 - If a sign-in fails with "invalid redirect URI", the address in the Spotify app and the address shown in the wizard are not exactly the same. Check `http` or `https` and the path `/callback`. On plain HTTP the address is always `http://127.0.0.1:8888/callback`, even if you run the app on another port. With an `https://` `PUBLIC_URL`, it is `<PUBLIC_URL>/callback`.
