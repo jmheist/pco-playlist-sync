@@ -9,12 +9,10 @@ import { PageHeader } from './components/PageHeader';
 import { AcceptInvite } from './pages/AcceptInvite';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
-import { Logs } from './pages/Logs';
 import { Playlists } from './pages/Playlists';
 import { Review } from './pages/Review';
 import { Settings } from './pages/Settings';
 import { Setup } from './pages/Setup';
-import { Users } from './pages/Users';
 
 const isPublicPath = (p: string) => p === '/login' || p.startsWith('/invite/');
 
@@ -100,6 +98,12 @@ function Shell() {
   );
 }
 
+/** Logs used to be its own page: `/logs?tab=audit` still opens the audit log, now a tab of Settings. */
+function OldLogsAddress() {
+  const tab = new URLSearchParams(useLocation().search).get('tab');
+  return <Navigate to={tab === 'audit' ? '/settings?tab=logs&log=audit' : '/settings?tab=logs'} replace />;
+}
+
 function NotFound() {
   return (
     <>
@@ -129,8 +133,8 @@ export function App() {
           <Route index element={<Dashboard />} />
           <Route path="review" element={<Review />} />
           <Route path="playlists" element={<Playlists />} />
-          <Route path="logs" element={<Logs />} />
-          <Route path="users" element={<Users />} />
+          <Route path="logs" element={<OldLogsAddress />} />
+          <Route path="users" element={<Navigate to="/settings?tab=users" replace />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/appearance" element={<Navigate to="/settings?tab=appearance" replace />} />
           <Route path="*" element={<NotFound />} />

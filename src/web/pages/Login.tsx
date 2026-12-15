@@ -63,7 +63,7 @@ export function Login() {
               {login.isPending ? 'Signing in…' : 'Sign in'}
             </button>
           </div>
-          <p className="muted small">Forgot your password? Ask the owner to reset it from the Users page.</p>
+          <p className="muted small">Forgot your password? Ask the owner to reset it from Settings, on the Users tab.</p>
         </form>
       </div>
       <Footer />

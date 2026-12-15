@@ -1,11 +1,17 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/web/App';
 import { mockApi, renderWithProviders, reply } from './helpers';
 
 const done = { needsOwner: false, pcoConnected: true, spotifyConnected: true, setupComplete: true };
 const me = { id: 'u1', email: 'lead@example.org', role: 'owner' };
+
+function Loc() {
+  const l = useLocation();
+  return <output data-testid="loc">{l.pathname + l.search}</output>;
+}
 
 describe('App shell', () => {
   it('sends a signed-out visitor to /login', async () => {
@@ -25,6 +31,30 @@ describe('App shell', () => {
     renderWithProviders(<App />, { route: '/' });
     const link = await screen.findByRole('link', { name: /Needs review/ });
     await waitFor(() => expect(link).toHaveTextContent('3'));
+  });
+
+  it('has no Logs or Users in the menu: both are tabs of Settings', async () => {
+    mockApi({ 'GET /api/setup/status': done, 'GET /api/auth/me': me, 'GET /api/review/count': { count: 0 } });
+    renderWithProviders(<App />, { route: '/' });
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Dashboard', 'Needs review', 'Playlists', 'Settings']);
+  });
+
+  it.each([
+    ['/logs', '/settings?tab=logs'],
+    ['/logs?tab=audit', '/settings?tab=logs&log=audit'],
+    ['/users', '/settings?tab=users'],
+  ])('sends the old address %s to %s', async (from, to) => {
+    mockApi({ 'GET /api/setup/status': done, 'GET /api/auth/me': me, 'GET /api/review/count': { count: 0 } });
+    renderWithProviders(
+      <>
+        <App />
+        <Loc />
+      </>,
+      { route: from },
+    );
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent(to));
+    expect(screen.getByTestId('loc').textContent).toBe(to);
   });
 
   it('signs in and goes to the page asked for', async () => {

@@ -50,6 +50,9 @@ function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof adm
     'GET /api/updates': { current: '1.2.0', channel: 'stable', update: null },
     'GET /api/themes': { activeId: 'default', themes: BUILTIN_THEMES },
     'GET /api/theme': BUILTIN_THEMES[0]!,
+    'GET /api/users': [{ ...me, createdAt: '2026-12-01T00:00:00.000Z', lastLoginAt: null }],
+    'GET /api/sync/runs': [],
+    'GET /api/logs/audit': { items: [], nextCursor: null },
     ...extra,
   } as Record<string, Handler | object>);
 }
@@ -332,7 +335,7 @@ describe('Settings', () => {
 });
 
 describe('Settings: tabs', () => {
-  const names = ['Sync and matching', 'Connections', 'Appearance', 'API keys', 'Password', 'Backups and version'];
+  const names = ['Sync and matching', 'Connections', 'Users', 'Appearance', 'API keys', 'Password', 'Backups and version', 'Logs'];
 
   it('lists the tabs in order, opens Sync and matching, and renders only that panel', async () => {
     base();
@@ -350,8 +353,8 @@ describe('Settings: tabs', () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-    expect(panels).toHaveLength(6);
-    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
+    expect(panels).toHaveLength(8);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(8);
     for (const tab of screen.getAllByRole('tab')) {
       const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
       expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
@@ -393,6 +396,35 @@ describe('Settings: tabs', () => {
     expect(screen.queryByRole('link', { name: 'Change the appearance' })).toBeNull();
   });
 
+  it('lists the team in the Users tab, with the invite link', async () => {
+    base();
+    renderWithProviders(<Settings />, { route: '/settings?tab=users' });
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByRole('heading', { name: 'Users', level: 2 })).toBeInTheDocument();
+    expect(await within(panel).findByText(owner.email)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Create invite link' })).toBeInTheDocument();
+  });
+
+  it('shows the Logs tab with its own Sync runs and Audit log tabs, kept in the log parameter', async () => {
+    base();
+    renderWithProviders(
+      <>
+        <Settings />
+        <Loc />
+      </>,
+      { route: '/settings?tab=logs' },
+    );
+    const panel = screen.getByRole('tabpanel', { name: 'Logs' });
+    expect(within(panel).getByRole('heading', { name: 'Logs', level: 2 })).toBeInTheDocument();
+    expect(within(panel).getByRole('tab', { name: 'Sync runs' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(within(panel).getByRole('tab', { name: 'Audit log' }));
+    expect(await within(panel).findByText('No entries match.')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/settings?tab=logs&log=audit');
+    expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/settings\?tab=users$/);
+  });
+
   it('falls back to Sync and matching for an unknown tab', async () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=nope' });
@@ -408,11 +440,11 @@ describe('Settings: tabs', () => {
     expect(screen.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Connections' })).toHaveFocus();
     await userEvent.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: 'Backups and version' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowLeft}');
-    expect(screen.getByRole('tab', { name: 'Backups and version' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Home}');
     expect(screen.getByRole('tab', { name: 'Sync and matching' })).toHaveFocus();
   });

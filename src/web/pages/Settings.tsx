@@ -5,6 +5,8 @@ import { api, ApiError, friendlyError, type Backup, type Settings as SettingsDat
 import { PageHeader } from '../components/PageHeader';
 import { Appearance } from './Appearance';
 import { Connections } from './Connections';
+import { Logs } from './Logs';
+import { Users } from './Users';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
@@ -619,10 +621,12 @@ function useFocusSkipWords() {
 const TABS = [
   { key: 'sync', label: 'Sync and matching' },
   { key: 'connections', label: 'Connections' },
+  { key: 'users', label: 'Users' },
   { key: 'appearance', label: 'Appearance' },
   { key: 'keys', label: 'API keys' },
   { key: 'password', label: 'Password' },
   { key: 'backups', label: 'Backups and version' },
+  { key: 'logs', label: 'Logs' },
 ];
 
 export function Settings() {
@@ -631,11 +635,15 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
-      <Tabs label="Settings" tabs={TABS} keepMounted dropOnLeave={{ connections: ['spotifyError'] }}>
+      <Tabs label="Settings" tabs={TABS} keepMounted dropOnLeave={{ connections: ['spotifyError'], logs: ['log'] }}>
         {(current) => {
           switch (current) {
             case 'connections':
               return <Connections />;
+            case 'users':
+              return <Users />;
+            case 'logs':
+              return <Logs />;
             case 'appearance':
               return <Appearance />;
             case 'keys':

@@ -5,8 +5,9 @@ import { useSearchParams } from 'react-router';
  * One section at a time, chosen by tabs (WAI-ARIA tabs pattern). The first tab is the default and leaves no query
  * parameter; an unknown value falls back to it. Choosing a tab changes only its own parameter.
  *
- * With `keepMounted`, every panel stays rendered and the inactive ones are `hidden`, so state in a panel (a
- * one-time secret, unsaved edits) survives a switch of tab. Otherwise only the selected panel is rendered.
+ * With `keepMounted`, a panel is rendered the first time its tab is opened and then stays rendered, `hidden` while
+ * another tab is open, so state in it (a one-time secret, unsaved edits) survives a switch of tab. A tab never
+ * opened loads nothing. Otherwise only the selected panel is rendered.
  * `dropOnLeave` lists parameters that belong to one tab and are removed when another is chosen.
  */
 export function Tabs({
@@ -31,6 +32,8 @@ export function Tabs({
   const found = tabs.findIndex((t) => t.key === params.get(param));
   const index = found === -1 ? 0 : found;
   const current = tabs[index]!.key;
+  const opened = useRef(new Set<string>());
+  opened.current.add(current);
 
   // On a narrow screen the row scrolls sideways: bring the selected tab into view when it first appears.
   useEffect(() => {
@@ -97,7 +100,7 @@ export function Tabs({
           aria-labelledby={`${base}-tab-${key}`}
           hidden={key !== current}
         >
-          {children(key)}
+          {opened.current.has(key) && children(key)}
         </section>
       ))}
     </>

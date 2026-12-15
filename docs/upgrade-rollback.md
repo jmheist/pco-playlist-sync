@@ -30,7 +30,7 @@ The **Settings** page also has an **update channel** setting, stable or beta, on
 
    If you pinned an exact version, first change `PPS_VERSION` in `.env` to the new one.
 
-3. Open the app. If a banner or the Logs page mentions a problem, see [Recovery](#recovery) below.
+3. Open the app. If a banner or Settings → Logs mentions a problem, see [Recovery](#recovery) below.
 
 On start, the app saves a backup of the database **before** it changes anything. Backups live in `data/backups`, and each file name records the app and database version it holds. A backup is only made when the database actually needs to change.
 
@@ -84,7 +84,7 @@ From the command line. This always works, even if nobody can sign in:
    docker compose up -d
    ```
 
-   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check **Users** and the **API keys** tab in **Settings** afterwards and revoke anything that should stay gone.
+   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check the **Users** and **API keys** tabs in **Settings** afterwards and revoke anything that should stay gone.
 
 3. Make sure `PPS_VERSION` in `.env` names a version that works with the restored database (normally the one you ran when the backup was taken).
 

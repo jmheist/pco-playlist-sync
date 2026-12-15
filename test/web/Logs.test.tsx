@@ -78,7 +78,7 @@ describe('Logs', () => {
 
   it('filters the audit log, loads more with the cursor and exports the filtered CSV', async () => {
     const calls = base();
-    renderWithProviders(<Logs />, { route: '/logs?tab=audit' });
+    renderWithProviders(<Logs />, { route: '/logs?log=audit' });
     const audit = await screen.findByRole('table', { name: 'Audit log' });
     await waitFor(() => expect(within(audit).getAllByRole('row')).toHaveLength(3));
 
@@ -110,7 +110,7 @@ describe('Logs', () => {
 
   it('shows who did it', async () => {
     base();
-    renderWithProviders(<Logs />, { route: '/logs?tab=audit' });
+    renderWithProviders(<Logs />, { route: '/logs?log=audit' });
     const audit = await screen.findByRole('table', { name: 'Audit log' });
     await waitFor(() => expect(within(audit).getAllByText('lead@example.org').length).toBeGreaterThan(0));
   });
@@ -145,14 +145,14 @@ describe('Logs', () => {
       expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', screen.getByRole('tab', { name: 'Audit log' }).id);
     });
 
-    it('opens on Audit log when the URL says tab=audit', async () => {
+    it('opens on Audit log when the URL says log=audit', async () => {
       base();
-      renderWithProviders(<Logs />, { route: '/logs?tab=audit' });
+      renderWithProviders(<Logs />, { route: '/logs?log=audit' });
       expect(screen.getByRole('tab', { name: 'Audit log' })).toHaveAttribute('aria-selected', 'true');
       expect(await screen.findByRole('table', { name: 'Audit log' })).toBeInTheDocument();
     });
 
-    it('puts tab=audit in the URL, and drops it for Sync runs', async () => {
+    it('puts log=audit in the URL, and drops it for Sync runs', async () => {
       base();
       renderWithProviders(
         <>
@@ -163,9 +163,9 @@ describe('Logs', () => {
       );
       expect(screen.getByTestId('loc')).toHaveTextContent('/logs');
       await userEvent.click(screen.getByRole('tab', { name: 'Audit log' }));
-      expect(screen.getByTestId('loc')).toHaveTextContent('/logs?tab=audit');
+      expect(screen.getByTestId('loc')).toHaveTextContent('/logs?log=audit');
       await userEvent.click(screen.getByRole('tab', { name: 'Sync runs' }));
-      expect(screen.getByTestId('loc')).not.toHaveTextContent('tab=');
+      expect(screen.getByTestId('loc')).not.toHaveTextContent('log=');
     });
 
     it('keeps other query parameters when switching tabs', async () => {
@@ -178,7 +178,7 @@ describe('Logs', () => {
         { route: '/logs?foo=bar' },
       );
       await userEvent.click(screen.getByRole('tab', { name: 'Audit log' }));
-      expect(screen.getByTestId('loc')).toHaveTextContent('/logs?foo=bar&tab=audit');
+      expect(screen.getByTestId('loc')).toHaveTextContent('/logs?foo=bar&log=audit');
       await userEvent.click(screen.getByRole('tab', { name: 'Sync runs' }));
       expect(screen.getByTestId('loc')).toHaveTextContent(/^\/logs\?foo=bar$/);
     });

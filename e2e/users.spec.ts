@@ -5,7 +5,7 @@ test('users: owner invites, the admin accepts in a new browser and sees no owner
   const ownerCtx = await browser.newContext({ baseURL: app.url, storageState: seeded.storageState });
   const owner = await ownerCtx.newPage();
 
-  await owner.goto('/users');
+  await owner.goto('/settings?tab=users');
   await owner.getByRole('button', { name: 'Create invite link' }).click();
   const link = await owner.locator('.reveal code').innerText();
   const invitePath = new URL(link).pathname;
@@ -21,7 +21,7 @@ test('users: owner invites, the admin accepts in a new browser and sees no owner
   await admin.getByRole('button', { name: 'Create account' }).click();
   await expect(admin.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 
-  await admin.goto('/users');
+  await admin.goto('/settings?tab=users');
   await expect(admin.getByRole('cell', { name: `${ADMIN.email} (you)` })).toBeVisible();
   // Admins can invite, but cannot remove, reset or hand over ownership.
   await expect(admin.getByRole('button', { name: 'Create invite link' })).toBeVisible();
