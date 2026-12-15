@@ -39,6 +39,8 @@ export const SETTING_SCHEMAS = {
   skipWords: z.array(z.string()).max(MAX_SKIP_WORDS),
   /** The Planning Center organization every mapping's IDs belong to. Set by the app, never edited directly. */
   pcoOrgId: z.string().min(1).nullable(),
+  /** The Spotify account that owns the playlists. Set by the app, never edited directly. */
+  spotifyUserId: z.string().min(1).nullable(),
   /** The active theme: a built-in id or the id of one of customThemes. Set through the theme routes only. */
   themeId: z.string().min(1).max(64),
   /** Themes this app's admins made or imported. Set through the theme routes only. */
@@ -62,6 +64,7 @@ export const SETTING_DEFAULTS: SettingsMap = {
   updateChannel: 'stable',
   skipWords: [],
   pcoOrgId: null,
+  spotifyUserId: null,
   themeId: 'default',
   customThemes: [],
   trackCache: {},

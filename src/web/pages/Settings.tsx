@@ -4,6 +4,7 @@ import { useLocation } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { Appearance } from './Appearance';
+import { Connections } from './Connections';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { CopyText } from '../components/CopyText';
@@ -550,6 +551,7 @@ function useFocusSkipWords() {
 
 const TABS = [
   { key: 'sync', label: 'Sync and matching' },
+  { key: 'connections', label: 'Connections' },
   { key: 'appearance', label: 'Appearance' },
   { key: 'keys', label: 'API keys' },
   { key: 'password', label: 'Password' },
@@ -565,6 +567,8 @@ export function Settings() {
       <Tabs label="Settings" tabs={TABS} keepMounted>
         {(current) => {
           switch (current) {
+            case 'connections':
+              return <Connections />;
             case 'appearance':
               return <Appearance />;
             case 'keys':

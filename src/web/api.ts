@@ -24,6 +24,8 @@ export interface Connections {
     appConfigured: boolean;
     connected: boolean;
     displayName: string | null;
+    /** The saved app's client ID (never the secret). */
+    clientId: string | null;
     needsReconnect: boolean;
     premiumRequired: boolean;
     /** The redirect URI to register with Spotify, and how sign-in returns (same as POST /spotify/start). */
@@ -346,7 +348,8 @@ export const api = {
     request<{ connected: true; orgName: string; timeZone: string }>('PUT', '/api/connections/pco', { appId, secret }),
   setSpotifyApp: (clientId: string, clientSecret: string) =>
     request<{ appConfigured: true; connected: boolean }>('PUT', '/api/connections/spotify/app', { clientId, clientSecret }),
-  startSpotify: () => request<SpotifyStart>('POST', '/api/connections/spotify/start'),
+  startSpotify: (returnTo?: 'setup' | 'settings') =>
+    request<SpotifyStart>('POST', '/api/connections/spotify/start', returnTo ? { returnTo } : undefined),
   completeSpotify: (callbackUrl: string) =>
     request<{ connected: true; displayName: string }>('POST', '/api/connections/spotify/complete', { callbackUrl }),
   serviceTypes: () => get<ServiceType[]>('/api/pco/service-types'),

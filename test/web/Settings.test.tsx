@@ -32,6 +32,19 @@ function base(extra: Record<string, unknown> = {}, me: typeof owner | typeof adm
   return mockApi({
     'GET /api/auth/me': me,
     'GET /api/settings': settings,
+    'GET /api/connections': {
+      pco: { connected: true, orgName: 'Cornerstone', needsReconnect: false, versionUnsupported: false, tokenPageUrl: 'https://example.com/t' },
+      spotify: {
+        appConfigured: true,
+        connected: true,
+        displayName: 'Worship',
+        clientId: 'cid',
+        needsReconnect: false,
+        premiumRequired: false,
+        redirectUri: 'http://127.0.0.1:3000/cb',
+        mode: 'paste',
+      },
+    },
     'GET /api/api-keys': [],
     'GET /api/backups': backups,
     'GET /api/updates': { current: '1.2.0', channel: 'stable', update: null },
@@ -230,7 +243,7 @@ describe('Settings', () => {
 });
 
 describe('Settings: tabs', () => {
-  const names = ['Sync and matching', 'Appearance', 'API keys', 'Password', 'Backups and version'];
+  const names = ['Sync and matching', 'Connections', 'Appearance', 'API keys', 'Password', 'Backups and version'];
 
   it('lists the tabs in order, opens Sync and matching, and renders only that panel', async () => {
     base();
@@ -248,8 +261,8 @@ describe('Settings: tabs', () => {
     base();
     renderWithProviders(<Settings />, { route: '/settings?tab=keys' });
     const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-    expect(panels).toHaveLength(5);
-    expect(new Set(panels.map((p) => p.id)).size).toBe(5);
+    expect(panels).toHaveLength(6);
+    expect(new Set(panels.map((p) => p.id)).size).toBe(6);
     for (const tab of screen.getAllByRole('tab')) {
       const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
       expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
@@ -303,8 +316,8 @@ describe('Settings: tabs', () => {
     renderWithProviders(<Settings />, { route: '/settings' });
     screen.getByRole('tab', { name: 'Sync and matching' }).focus();
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Connections' })).toHaveFocus();
     await userEvent.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'Backups and version' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowRight}');

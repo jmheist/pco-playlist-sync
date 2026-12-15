@@ -4,7 +4,7 @@ import { audit, type Actor } from '../audit/audit.js';
 import { getSession, readSessionToken } from '../auth/sessions.js';
 import { mappings } from '../db/schema.js';
 import { PCO_TOKEN_PAGE_URL, PcoAuthError, PcoHttpError, PcoVersionUnsupportedError } from '../pco/http.js';
-import { redirectUriFor, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
+import { redirectUriFor, returnToOf, SpotifyAccountMismatchError, SpotifyAuthBrokenError, SpotifyUnavailableError } from '../spotify/auth.js';
 import { PREMIUM_REQUIRED } from '../spotify/client.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
@@ -21,10 +21,13 @@ const spotifyAppSchema = z.object({
   clientId: z.string().trim().min(1).max(128),
   clientSecret: z.string().trim().min(1).max(128),
 });
+const startSchema = z.object({ returnTo: z.enum(['setup', 'settings']).optional() }).optional();
 const completeSchema = z.object({ callbackUrl: z.string().min(1).max(4096) });
 const plansQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
 
 const SPOTIFY_TOKEN_KEYS = ['spotify.refreshToken', 'spotify.accessToken', 'spotify.accessTokenExpiresAt'] as const;
+
+const returnPath = (returnTo: 'setup' | 'settings') => (returnTo === 'settings' ? '/settings?tab=connections' : '/setup');
 
 /**
  * The Spotify redirect URI for this request and how the browser gets back: HTTPS when the public URL is HTTPS or
@@ -68,6 +71,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     }
     const spotify = {
       appConfigured: secrets.get('spotify.clientId') !== null,
+      // The client ID is public (it is in the authorize URL); the secret never leaves the server.
+      clientId: secrets.get('spotify.clientId'),
       connected: spotifyConnected(),
       displayName: null as string | null,
       needsReconnect: false,
@@ -80,7 +85,10 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     spotify.needsReconnect ||= !spotify.connected && secrets.has('spotify.refreshToken');
     if (spotify.connected) {
       try {
-        spotify.displayName = (await s.spotify.me()).displayName;
+        const me = await s.spotify.me();
+        spotify.displayName = me.displayName;
+        // Installs from before spotifyUserId existed learn it here, so a later sign-in can be checked.
+        if (settings.get('spotifyUserId') === null) settings.set('spotifyUserId', me.id, { kind: 'system' });
       } catch (e) {
         if (e instanceof SpotifyAuthBrokenError) spotify.needsReconnect = true;
         else req.log.warn({ err: e }, 'Spotify status probe failed');
@@ -159,7 +167,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
       throw new ApiError(409, 'spotify_app_not_configured', 'Enter the Spotify app client ID first');
     }
     const { redirectUri, mode } = spotifyRedirect(ctx, req);
-    const { authorizeUrl } = s.spotifyAuth.startAuth(redirectUri);
+    const body = startSchema.parse(req.body);
+    const { authorizeUrl } = s.spotifyAuth.startAuth(redirectUri, body?.returnTo);
     return { authorizeUrl, redirectUri, mode };
   });
 
@@ -170,6 +179,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
       return { connected: true, displayName };
     } catch (e) {
       if (e instanceof SpotifyUnavailableError) throw e;
+      if (e instanceof SpotifyAccountMismatchError) throw new ApiError(409, 'spotify_account_mismatch', e.message);
       throw new ApiError(400, 'spotify_auth_failed', e instanceof Error ? e.message : 'Spotify sign-in failed');
     }
   });
@@ -181,12 +191,19 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
     const actor: Actor = session ? { kind: 'user', userId: session.user.id } : { kind: 'system' };
     const url = new URL(req.url, 'http://callback.local');
     try {
-      await s.spotifyAuth.completeAuth({ callbackUrl: url.toString() }, actor);
-      return reply.redirect('/setup', 302);
+      const { returnTo } = await s.spotifyAuth.completeAuth({ callbackUrl: url.toString() }, actor);
+      return reply.redirect(returnPath(returnTo), 302);
     } catch (e) {
       // Fixed codes only: never put provider text in the URL.
-      const code = url.searchParams.has('error') ? 'denied' : e instanceof SpotifyUnavailableError ? 'unavailable' : 'failed';
-      return reply.redirect(`/setup?spotifyError=${code}`, 302);
+      const code = url.searchParams.has('error')
+        ? 'denied'
+        : e instanceof SpotifyUnavailableError
+          ? 'unavailable'
+          : e instanceof SpotifyAccountMismatchError
+            ? 'account'
+            : 'failed';
+      const dest = returnPath(returnToOf(e));
+      return reply.redirect(`${dest}${dest.includes('?') ? '&' : '?'}spotifyError=${code}`, 302);
     }
   });
 

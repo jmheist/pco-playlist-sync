@@ -161,6 +161,7 @@ export function createAppServices(opts: AppServicesOptions): AppServices {
   const spotifyAuth = createSpotifyAuth({
     db,
     secrets,
+    settings,
     now,
     ...(opts.spotifyApiBaseUrl ? { apiBaseUrl: opts.spotifyApiBaseUrl } : {}),
     ...(opts.spotifyAccountsBaseUrl ? { accountsBaseUrl: opts.spotifyAccountsBaseUrl } : {}),
