@@ -57,14 +57,21 @@ export function Connections() {
           <p className="muted">Not connected.</p>
         )}
         {pcoOpen ? (
-          <PcoStep
-            conns={conns.data}
-            onDone={(r) => {
-              setPcoOpen(false);
-              setPcoSaved(`Saved. Connected to ${r.orgName}.`);
-              refresh();
-            }}
-          />
+          <>
+            <PcoStep
+              conns={conns.data}
+              onDone={(r) => {
+                setPcoOpen(false);
+                setPcoSaved(`Saved. Connected to ${r.orgName}.`);
+                refresh();
+              }}
+            />
+            <div className="actions">
+              <button type="button" className="link" onClick={() => setPcoOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </>
         ) : (
           <div className="actions">
             <button
@@ -96,25 +103,34 @@ export function Connections() {
         ) : (
           <p className="muted">Not signed in.</p>
         )}
-        {spotifyForm === 'app' && (
-          <SpotifyAppStep
-            conns={conns.data}
-            onDone={(r) => {
-              refresh();
-              setSpotifyForm(r.connected ? null : 'signin');
-            }}
-          />
-        )}
-        {spotifyForm === 'signin' && (
-          <SpotifySignInStep
-            conns={conns.data}
-            returnTo="settings"
-            clearError={clearSpotifyError}
-            onDone={() => {
-              setSpotifyForm(null);
-              refresh();
-            }}
-          />
+        {spotifyForm !== null && (
+          <>
+            {spotifyForm === 'app' && (
+              <SpotifyAppStep
+                conns={conns.data}
+                onDone={(r) => {
+                  refresh();
+                  setSpotifyForm(r.connected ? null : 'signin');
+                }}
+              />
+            )}
+            {spotifyForm === 'signin' && (
+              <SpotifySignInStep
+                conns={conns.data}
+                returnTo="settings"
+                clearError={clearSpotifyError}
+                onDone={() => {
+                  setSpotifyForm(null);
+                  refresh();
+                }}
+              />
+            )}
+            <div className="actions">
+              <button type="button" className="link" onClick={() => setSpotifyForm(null)}>
+                Cancel
+              </button>
+            </div>
+          </>
         )}
         {spotifyForm === null && (
           <div className="actions">

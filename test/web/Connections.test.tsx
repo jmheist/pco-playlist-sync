@@ -89,4 +89,29 @@ describe('Connections tab', () => {
     renderWithProviders(<Connections />, { route: '/settings?tab=connections&spotifyError=account' });
     expect(await screen.findByRole('alert')).toHaveTextContent('That was a different Spotify account.');
   });
+
+  it('cancels each form without sending anything', async () => {
+    const calls = mockApi({
+      'GET /api/connections': conns,
+      'POST /api/connections/spotify/start': { authorizeUrl: 'https://accounts.spotify.com/authorize?x=1', redirectUri: conns.spotify.redirectUri, mode: 'paste' },
+    });
+    renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Test and save' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change app keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Save app details' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change keys' })).toBeInTheDocument();
+    // Cancel also works on the paste-the-address step.
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in to Spotify' }));
+    await userEvent.click(await screen.findByLabelText('Paste the address you landed on'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Change app keys' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method !== 'GET').map((c) => c.path)).toEqual(['/api/connections/spotify/start']);
+  });
 });
