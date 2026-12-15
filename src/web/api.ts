@@ -280,8 +280,14 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   const init: RequestInit = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
   if (method !== 'GET') {
     // The CSRF guard wants JSON on every write; an empty object keeps Fastify's JSON parser happy too.
-    init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(body ?? {});
+    if (body instanceof Blob) {
+      // A backup file goes up as raw bytes; the server accepts this content type only on the two backup-upload URLs.
+      init.headers = { Accept: 'application/json', 'Content-Type': 'application/octet-stream' };
+      init.body = body;
+    } else {
+      init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(body ?? {});
+    }
   }
   let res: Response;
   try {
@@ -414,6 +420,12 @@ export const api = {
   createApiKey: (name: string) => request<{ id: string; name: string; prefix: string; key: string }>('POST', '/api/api-keys', { name }),
   revokeApiKey: (id: string) => request<void>('DELETE', `/api/api-keys/${enc(id)}`),
   backups: () => get<Backup[]>('/api/backups'),
+  /** The owner's download link: a plain attachment, so the browser saves it. */
+  backupDownloadUrl: '/api/backups/download',
+  /** Uploads a backup file; the answer names the saved copy, which restoreBackup then restores. */
+  uploadBackup: (file: File) => request<{ file: string }>('POST', '/api/backups/upload', file),
+  /** First-run only: replaces the empty database with a backup file. The app then restarts. */
+  setupRestore: (file: File) => request<{ restarting: true }>('POST', '/api/setup/restore', file),
   restoreBackup: (file: string) =>
     request<{ restoring: string; restarting: true }>('POST', `/api/backups/${enc(file)}/restore`, { confirm: true }),
   updates: () => get<UpdateCheck>('/api/updates'),
