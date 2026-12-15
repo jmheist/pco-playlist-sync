@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** Backup-file uploads send raw bytes. The Origin check below still applies, and octet-stream needs a CORS preflight. */
+const RAW_UPLOAD_PATHS = new Set(['/api/backups/upload', '/api/setup/restore']);
 
 /** host[:port] with the scheme's default port dropped, lower-cased. */
 function normalHost(host: string, scheme: string): string {
@@ -44,7 +46,8 @@ export function registerCsrfGuard(app: FastifyInstance, config: Config): void {
   app.addHook('onRequest', async (req, reply) => {
     if (!MUTATING.has(req.method) || !req.url.startsWith('/api/')) return;
     const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
-    if (hasBody(req) && type !== 'application/json') {
+    const rawUpload = type === 'application/octet-stream' && RAW_UPLOAD_PATHS.has(req.url.split('?')[0]!);
+    if (hasBody(req) && type !== 'application/json' && !rawUpload) {
       return reply.code(415).send({ code: 'unsupported_media_type', error: 'Send JSON (Content-Type: application/json)' });
     }
     const origin = req.headers.origin;

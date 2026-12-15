@@ -72,6 +72,9 @@ export function registerErrorHandler(app: FastifyInstance): void {
     if (err instanceof PcoHttpError) {
       return reply.code(502).send(body('pco_unavailable', 'Planning Center is unavailable; try again shortly'));
     }
+    if ((err as FastifyError).code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply.code(413).send(body('too_large', 'That file is too large'));
+    }
     const status = (err as FastifyError).statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500) {
       return reply.code(status).send(body((err as FastifyError).code ?? 'bad_request', err.message));
