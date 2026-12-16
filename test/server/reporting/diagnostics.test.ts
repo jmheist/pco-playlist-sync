@@ -20,8 +20,8 @@ describe('buildDiagnostics', () => {
     const lines = text.split('\n');
     expect(lines[0]).toBe('<!-- Describe what went wrong above this line. -->');
     expect(text).toContain('**Version:** 1.2.3 (stable), docker, arm64');
-    expect(text).toMatch(/setlist/);
-    expect(text).toMatch(/no_match/);
+    expect(text).toContain('**Playlists:** 1 setlist, 0 songbook, 1 plan (1 disabled)');
+    expect(text).toContain('- no_match: 1');
     expect(text).not.toContain('Secret Playlist Name');
   });
 
@@ -40,7 +40,6 @@ describe('buildDiagnostics', () => {
     expect(text).not.toContain('Secret');
     expect(text.split('\n').filter((l) => l.startsWith('- 20') && l.includes(' — '))).toHaveLength(10);
     expect(text).toContain('— other');
-    // the pco_auth one is the oldest (i=11) so it is cut off; make sure kind rendering works for a newer one
   });
 
   it('shows pco_auth for a recent failure', () => {

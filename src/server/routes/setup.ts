@@ -70,12 +70,15 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: RouteCtx): void {
     if (!ctx.services.pcoConnected() || !spotifyConnected()) {
       throw new ApiError(409, 'setup_incomplete', 'Connect Planning Center and Spotify first');
     }
-    // The wizard shows the notice, so choosing here counts as seeing it. Not when reporting is forced off.
-    if (!ctx.config.reportingForcedOff) {
-      settings.set('reportingEnabled', body.reportingEnabled ?? true, req.actor!);
-      settings.set('reportingNoticeSeen', true, req.actor!);
+    // First completion only: the wizard shows the notice, so choosing here counts as seeing it. A later call must
+    // never flip an earlier opt-out back on. Not when reporting is forced off.
+    if (!settings.get('setupComplete')) {
+      if (!ctx.config.reportingForcedOff) {
+        settings.set('reportingEnabled', body.reportingEnabled ?? true, req.actor!);
+        settings.set('reportingNoticeSeen', true, req.actor!);
+      }
+      settings.set('setupComplete', true, req.actor!);
     }
-    if (!settings.get('setupComplete')) settings.set('setupComplete', true, req.actor!);
     return { setupComplete: true };
   });
 }

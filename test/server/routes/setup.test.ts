@@ -119,6 +119,20 @@ describe('setup flow', () => {
     const res = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie }, payload: { reportingEnabled: true } });
     expect(res.statusCode).toBe(200);
     expect(services.settings.get('reportingNoticeSeen')).toBe(false);
+    expect(services.settings.get('reportingEnabled')).toBe(true);
+  });
+
+  it('a repeat setup complete never flips an earlier opt-out back on', async () => {
+    const { app, services } = await buildRouteTestApp();
+    const cookie = await setupOwner(app);
+    await connectPco(app, cookie);
+    await connectSpotify(app, cookie);
+    const post = (payload?: object) =>
+      app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie }, ...(payload ? { payload } : {}) });
+    expect((await post({ reportingEnabled: false })).statusCode).toBe(200);
+    expect((await post()).statusCode).toBe(200);
+    expect((await post({ reportingEnabled: true })).statusCode).toBe(200);
+    expect(services.settings.get('reportingEnabled')).toBe(false);
   });
 
   it('refuses a second owner with 403', async () => {

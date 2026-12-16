@@ -17,12 +17,18 @@ export function registerReportingRoutes(app: FastifyInstance, ctx: RouteCtx): vo
 
   const view = () => {
     const last = settings.get('reportingLastReport');
+    let lastBody: ReportV1 | null;
+    try {
+      lastBody = last ? (JSON.parse(last.body) as ReportV1) : null;
+    } catch {
+      lastBody = null;
+    }
     return {
       enabled: settings.get('reportingEnabled'),
       noticeSeen: settings.get('reportingNoticeSeen'),
       forcedOff: ctx.config.reportingForcedOff,
       lastSentAt: last?.sentAt ?? null,
-      lastBody: last ? (JSON.parse(last.body) as ReportV1) : null,
+      lastBody,
     };
   };
 

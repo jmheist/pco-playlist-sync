@@ -21,6 +21,14 @@ describe('reporting API', () => {
     expect(res.json()).toMatchObject({ lastSentAt: 1234, lastBody: { schema: 1, users: 2 } });
   });
 
+  it('GET answers lastBody null when the stored body is corrupt', async () => {
+    const { app, services } = await buildRouteTestApp();
+    const cookie = await setupOwner(app);
+    services.settings.set('reportingLastReport', { sentAt: 99, body: '{not json' }, { kind: 'system' });
+    const res = await app.inject({ method: 'GET', url: '/api/reporting', headers: { cookie } });
+    expect(res.json()).toMatchObject({ lastSentAt: 99, lastBody: null });
+  });
+
   it('PATCH stores the change and audits it as settings.changed', async () => {
     const { app, services, db } = await buildRouteTestApp();
     const cookie = await setupOwner(app);
