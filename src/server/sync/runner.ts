@@ -185,12 +185,17 @@ async function runOne(
       }
     }
     const result = applied.changed || name !== m.name ? 'updated' : 'unchanged';
+    // A setlist playing a past plan's songs is still waiting on its next plan.
+    const waiting = d.waitingFor;
+    const state = waiting ? 'needs_attention' : 'ok';
+    const attentionReason = waiting ? 'waiting_for_songs' : null;
     setMapping(ctx, m.id, {
       name,
       ...(descriptionLastSet !== m.descriptionLastSet ? { descriptionLastSet } : {}),
-      state: 'ok',
-      attentionReason: null,
+      state,
+      attentionReason,
       ...NO_PLANS,
+      ...(waiting ? { attentionPlanJson: JSON.stringify(waiting) } : {}),
       currentPlanId: m.type === 'songbook' ? null : (d.planIds[0] ?? null),
       lastSyncedAt: ctx.now(),
       lastTrackCount: d.tracks.length, // the playlist is now exactly these (also on a no-op apply)
@@ -205,7 +210,18 @@ async function runOne(
         after: { playlistId: m.spotifyPlaylistId, planIds: d.planIds, added: applied.added, removed: applied.removed },
       });
     }
-    return { result: { ...base, name, result, state: 'ok', attentionReason: null, added: applied.added, removed: applied.removed } };
+    return {
+      result: {
+        ...base,
+        name,
+        result,
+        state,
+        attentionReason,
+        ...(waiting ? { waitingForPlanId: waiting.id } : {}),
+        added: applied.added,
+        removed: applied.removed,
+      },
+    };
   } catch (e) {
     const fatal: Fatal | undefined =
       e instanceof SpotifyAuthBrokenError

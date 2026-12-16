@@ -8,7 +8,7 @@ import { PcoHttpError } from '../pco/http.js';
 import { decidePlansPlaylist, type PlanPlaylistDecision } from '../planning/planPlaylist.js';
 import { decideSetlist, localDay, type SetlistDecision } from '../planning/setlist.js';
 import { orderSongbookTracks, songbookPlans, songbookRange } from '../planning/songbook.js';
-import type { AttentionReason, PlanRef, PlanSong, PlanSummary, SpotifyTrack, SyncedSong } from '../../shared/types.js';
+import type { AttentionReason, PlanRef, PlanSong, PlanSummary, SpotifyTrack, SyncedSong, WaitingPlanRef } from '../../shared/types.js';
 
 export type SyncCtx = ResolveCtx & {
   pco: PcoClient;
@@ -42,13 +42,15 @@ export type Desired =
       planEndDate?: string;
       /** Plans playlists: how many of the chosen plans no longer exist in Planning Center. */
       missingPlanCount?: number;
+      /** Setlists: the tracks are a past plan's, played while this next plan has no songs yet (still waiting). */
+      waitingFor?: WaitingPlanRef;
     }
   | {
       keep: AttentionReason;
       candidatePlanIds?: string[];
       waitingForPlanId?: string;
-      /** waiting_for_songs: the plan waited on. */
-      attentionPlan?: PlanRef;
+      /** waiting_for_songs: the plan waited on (and the past plan the playlist is showing, if any). */
+      attentionPlan?: WaitingPlanRef;
       /** choose_plan: the same-day plans to choose between. */
       candidatePlans?: PlanRef[];
       /** The setlist pin has ended and must be cleared even though the playlist is kept. */
@@ -57,8 +59,19 @@ export type Desired =
       songs?: SyncedSong[];
     };
 
+type KeepDesired = Extract<Desired, { keep: AttentionReason }>;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SETLIST_AHEAD_MS = 90 * DAY_MS;
+/**
+ * How far back a setlist looks for a past plan to play while the next plan has no songs: the recent weeks first, the
+ * longer window only when they have none (each listed plan costs two Planning Center requests, on every sync while
+ * waiting).
+ */
+const SETLIST_BACK_NEAR_MS = 21 * DAY_MS;
+const SETLIST_BACK_MS = 90 * DAY_MS;
+/** At most this many recent past plans are resolved looking for one with clean tracks. */
+const PAST_PLANS_TRIED = 3;
 
 type Resolver = (song: PlanSong) => Promise<Resolved>;
 
@@ -128,6 +141,50 @@ function requireServiceType(m: MappingRow): string {
   return m.serviceTypeId;
 }
 
+/**
+ * While a setlist's next plan has no songs, it plays the songs of the most recent past plan (not skipped, ended within
+ * the look-back) that has at least one clean track. Already showing that plan: keep, with no Spotify calls. None:
+ * keep the playlist as it is. Either way the mapping still waits on the next plan. Past plans are only listed here,
+ * while waiting (each listed plan costs Planning Center requests).
+ */
+async function lastPastPlan(
+  ctx: SyncCtx,
+  m: MappingRow,
+  st: string,
+  waiting: PlanRef,
+  keep: KeepDesired,
+  releasePin: boolean,
+): Promise<Desired> {
+  const now = ctx.now();
+  const nowMs = now.getTime();
+  const timeZone = ctx.settings.get('orgTimeZone');
+  const skip = skipInputFor(ctx, m);
+  const pastWithSongs = async (backMs: number) =>
+    withoutSkipped(await ctx.pco.listPlans(st, { from: new Date(nowMs - backMs), to: now }), skip)
+      .filter((p) => p.lastTimeEnd.getTime() <= nowMs && p.songCount > 0)
+      .sort((a, b) => b.firstTimeStart.getTime() - a.firstTimeStart.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  let found = await pastWithSongs(SETLIST_BACK_NEAR_MS);
+  if (found.length === 0) found = await pastWithSongs(SETLIST_BACK_MS);
+  const past = found.slice(0, PAST_PLANS_TRIED);
+  const resolve = memoResolver(ctx);
+  for (const p of past) {
+    const showing = planRef(p, timeZone);
+    if (p.id === m.currentPlanId) return { ...keep, attentionPlan: { ...waiting, showing } };
+    const r = await resolvePlan(ctx, resolve, st, p.id);
+    const tracks = present(r.tracks);
+    if (tracks.length === 0) continue;
+    return {
+      decision: { kind: 'use', planId: p.id, releasePin },
+      planIds: [p.id],
+      tracks,
+      songs: syncedAll(r.songs, r.resolved),
+      plan: showing,
+      waitingFor: { ...waiting, showing },
+    };
+  }
+  return keep;
+}
+
 async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
   const st = requireServiceType(m);
   const now = ctx.now();
@@ -163,7 +220,7 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
     return p ? planRef(p, timeZone) : { id, title: null, date: '', time: '' };
   };
   if (decision.kind === 'keep') {
-    return {
+    const keep: KeepDesired = {
       keep: decision.reason,
       ...(decision.reason === 'choose_plan'
         ? { candidatePlanIds: decision.candidatePlanIds, candidatePlans: decision.candidatePlanIds.map(ref) }
@@ -173,6 +230,10 @@ async function setlist(ctx: SyncCtx, m: MappingRow): Promise<Desired> {
         : {}),
       ...(decision.releasePin ? { releasePin: true as const } : {}),
     };
+    if (decision.reason === 'waiting_for_songs') {
+      return await lastPastPlan(ctx, m, st, ref(decision.waitingForPlanId), keep, decision.releasePin === true);
+    }
+    return keep;
   }
   const { songs, resolved, tracks } = await resolvePlan(ctx, memoResolver(ctx), st, decision.planId);
   const found = present(tracks);

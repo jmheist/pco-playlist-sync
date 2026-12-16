@@ -181,6 +181,105 @@ describe('setlist', () => {
     expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'p3' });
   });
 
+  describe('while the next plan has no songs', () => {
+    const SUN0 = new Date('2026-11-29T15:00:00Z');
+
+    it("plays the last past plan's songs, not a later plan's, then switches once the next plan has songs", async () => {
+      addPlan('p1', SUN1, ['1', '2']); // ended
+      addPlan('p2', SUN2, []); // next, empty
+      addPlan('p3', SUN3, ['6']);
+      // The playlist holds p3's songs (it followed p3 before p2 was added in Planning Center).
+      addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p3' });
+      addPlaylist('pl-m', [uri('6')]);
+
+      const r = await syncAll(ctx, 'schedule', SYSTEM);
+      expect(tracksOf('pl-m')).toEqual([uri('1'), uri('2')]);
+      expect(mapping('m')).toMatchObject({ state: 'needs_attention', attentionReason: 'waiting_for_songs', currentPlanId: 'p1' });
+      expect(JSON.parse(mapping('m').attentionPlanJson!)).toMatchObject({ id: 'p2', showing: { id: 'p1', title: 'Plan p1', date: '2026-12-06' } });
+      expect(r.results[0]).toMatchObject({ result: 'updated', state: 'needs_attention', attentionReason: 'waiting_for_songs', waitingForPlanId: 'p2' });
+      expect(audits('playlist.changed').at(-1)!.after).toMatchObject({ planIds: ['p1'] });
+
+      // Nothing new: no Spotify writes, still showing p1.
+      const n = writes().length;
+      const again = await syncAll(ctx, 'schedule', SYSTEM);
+      expect(writes()).toHaveLength(n);
+      expect(again.results[0]).toMatchObject({ result: 'skipped', attentionReason: 'waiting_for_songs' });
+      expect(JSON.parse(mapping('m').attentionPlanJson!)).toMatchObject({ id: 'p2', showing: { id: 'p1' } });
+
+      setPlanSongs('p2', ['7']);
+      await syncAll(ctx, 'schedule', SYSTEM);
+      expect(tracksOf('pl-m')).toEqual([uri('7')]);
+      expect(mapping('m')).toMatchObject({ state: 'ok', attentionReason: null, currentPlanId: 'p2', attentionPlanJson: null });
+    });
+
+    it('passes over skipped plans and past plans with no songs', async () => {
+      addPlan('p0', SUN0, ['0']);
+      addPlan('p1', SUN1, []); // ended, no songs
+      addPlan('px', new Date(SUN1.getTime() + DAY), ['9']); // ended, skipped by word
+      pco.state.plans[ST]!.find((p) => p.id === 'px')!.attributes.title = "Member's Night";
+      ctx.settings.set('skipWords', ["member's"], SYSTEM);
+      addPlan('p2', SUN2, []);
+      addMapping({ id: 'm', type: 'setlist', currentPlanId: null });
+      addPlaylist('pl-m');
+      await syncAll(ctx, 'schedule', SYSTEM);
+      expect(tracksOf('pl-m')).toEqual([uri('0')]);
+      expect(mapping('m')).toMatchObject({ attentionReason: 'waiting_for_songs', currentPlanId: 'p0' });
+    });
+
+    it('tries an older past plan when the last one has no clean tracks', async () => {
+      addPlan('p0', SUN0, ['0']);
+      addPlan('p1', SUN1, ['u'], { linked: false });
+      addPlan('p2', SUN2, []);
+      addMapping({ id: 'm', type: 'setlist' });
+      addPlaylist('pl-m');
+      await syncAll(ctx, 'schedule', SYSTEM);
+      expect(tracksOf('pl-m')).toEqual([uri('0')]);
+      expect(mapping('m')).toMatchObject({ currentPlanId: 'p0' });
+    });
+
+    it('looks back 3 weeks first, and 90 days only when those weeks have no songs', async () => {
+      addPlan('p0', SUN0, ['0']);
+      addPlan('p1', SUN1, ['1']);
+      addPlan('p2', SUN2, []);
+      addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p3' });
+      addPlaylist('pl-m');
+      await syncAll(ctx, 'schedule', SYSTEM);
+      const afters = pco.state.requests
+        .filter((u) => /\/service_types\/100\/plans\?/.test(u))
+        .map((u) => new URL(u).searchParams.get('after'));
+      // The next-plan list, then the 21-day look-back (p1 found, so no 90-day one); listPlans adds a day of slack.
+      expect(afters).toEqual([new Date(clock.getTime() - 2 * DAY).toISOString(), new Date(clock.getTime() - 22 * DAY).toISOString()]);
+      expect(tracksOf('pl-m')).toEqual([uri('1')]);
+    });
+
+    it('names the playlist after the past plan it plays, and releases an ended pin', async () => {
+      addPlan('p1', SUN1, ['1']);
+      addPlan('p2', SUN2, []);
+      addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p3', pinnedPlanId: 'gone', nameTemplate: '{plan-title} – Setlist' });
+      addPlaylist('pl-m');
+      await syncAll(ctx, 'schedule', SYSTEM);
+      expect(mapping('m')).toMatchObject({ name: 'Plan p1 – Setlist', pinnedPlanId: null, currentPlanId: 'p1' });
+      expect(sp.state.playlists.get('pl-m')!.name).toBe('Plan p1 – Setlist');
+
+      setPlanSongs('p2', ['7']);
+      await syncAll(ctx, 'schedule', SYSTEM);
+      expect(mapping('m')).toMatchObject({ name: 'Plan p2 – Setlist', currentPlanId: 'p2', state: 'ok' });
+    });
+
+    it('keeps the playlist as it is when no recent past plan has songs', async () => {
+      addPlan('old', new Date(SUN1.getTime() - 100 * DAY), ['0']); // beyond the 90-day look-back
+      addPlan('p2', SUN2, []);
+      addMapping({ id: 'm', type: 'setlist', currentPlanId: 'p3' });
+      addPlaylist('pl-m', [uri('6')]);
+      ensureSong('6');
+      const r = await syncAll(ctx, 'schedule', SYSTEM);
+      expect(writes()).toHaveLength(0);
+      expect(tracksOf('pl-m')).toEqual([uri('6')]);
+      expect(r.results[0]).toMatchObject({ result: 'skipped', attentionReason: 'waiting_for_songs' });
+      expect(JSON.parse(mapping('m').attentionPlanJson!)).not.toHaveProperty('showing');
+    });
+  });
+
   it('keeps the playlist when the current plan is emptied midweek', async () => {
     addPlan('p2', SUN2, ['3', '4']);
     addMapping({ id: 'm', type: 'setlist' });

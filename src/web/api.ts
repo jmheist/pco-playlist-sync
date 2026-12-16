@@ -1,5 +1,5 @@
 // Typed wrappers for the app's own JSON API. Same-origin only; every write sends a JSON body.
-import type { AttentionReason, MappingState, PlanRef, PlanSong, PlaylistType, ReviewReason, SpotifyTrack, SyncedSong } from '../shared/types';
+import type { AttentionReason, MappingState, PlanRef, PlanSong, PlaylistType, ReviewReason, SpotifyTrack, SyncedSong, WaitingPlanRef } from '../shared/types';
 import type { ThemeData, ThemeEntry } from '../shared/theme/model';
 export type { ThemeData, ThemeEntry };
 
@@ -102,8 +102,8 @@ export interface Mapping {
   lastSyncedAt: Iso | null;
   /** Tracks on the Spotify playlist after the last successful sync; null before the first one. */
   trackCount: number | null;
-  /** waiting_for_songs: the plan the last sync is waiting on. */
-  attentionPlan: PlanRef | null;
+  /** waiting_for_songs: the plan the last sync is waiting on, and the past plan the playlist is playing meanwhile. */
+  attentionPlan: WaitingPlanRef | null;
   /** choose_plan: the same-day plans the last sync found; choose-plan accepts only these. */
   candidatePlans: PlanRef[] | null;
   createdAt: Iso;

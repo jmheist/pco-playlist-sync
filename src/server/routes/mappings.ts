@@ -10,7 +10,7 @@ import { SpotifyApiError } from '../spotify/client.js';
 import { planIdsOf, skipInputFor, skippedPlanIdsOf, skipWordsOf } from '../mappings/planIds.js';
 import { syncMapping, type MappingResult } from '../sync/runner.js';
 import { MAX_PLANS, normalizeSkipWords, SkipWordsError, withoutSkipped } from '../../shared/planSkip.js';
-import type { PlanRef, PlanSummary, PlaylistType, SyncedSong } from '../../shared/types.js';
+import type { PlanRef, PlanSummary, PlaylistType, SyncedSong, WaitingPlanRef } from '../../shared/types.js';
 import { hasPlaceholders, namePlanFrom, nameProblem, renderName, stripPlaceholders } from '../../shared/playlistName.js';
 import { descriptionProblemDetail, renderDescription } from '../../shared/playlistDescription.js';
 import { pcoId, spotifyId } from './connections.js';
@@ -219,7 +219,7 @@ export function registerMappingRoutes(app: FastifyInstance, ctx: RouteCtx): void
       lastSyncedAt: m.lastSyncedAt,
       trackCount: m.lastTrackCount,
       // As the last sync decided them (see the runner); null unless the attention reason uses them.
-      attentionPlan: parseJson<PlanRef>(m.attentionPlanJson),
+      attentionPlan: parseJson<WaitingPlanRef>(m.attentionPlanJson),
       candidatePlans: parseJson<PlanRef[]>(m.candidatePlansJson),
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
