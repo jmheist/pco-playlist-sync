@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useLocation } from 'react-router';
 import { Logs } from '../../src/web/pages/Logs';
 import { owner } from './fixtures';
@@ -205,5 +205,24 @@ describe('Logs', () => {
       await userEvent.keyboard('{ArrowLeft}');
       expect(screen.getByRole('tab', { name: 'Audit log' })).toHaveAttribute('aria-selected', 'true');
     });
+  });
+});
+
+describe('Logs: diagnostics', () => {
+  it('copies the diagnostics text and links a prefilled issue', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mockApi({
+      'GET /api/sync/runs': runs,
+      'GET /api/diagnostics': { text: 'version 1.2.3 & more' },
+    });
+    renderWithProviders(<Logs />, { route: '/logs' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy diagnostics' }));
+    expect(writeText).toHaveBeenCalledWith('version 1.2.3 & more');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open a GitHub issue with these details' })).toHaveAttribute(
+      'href',
+      `https://github.com/jmheist/pco-playlist-sync/issues/new?body=${encodeURIComponent('version 1.2.3 & more')}`,
+    );
   });
 });

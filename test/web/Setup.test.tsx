@@ -258,3 +258,42 @@ describe('Setup wizard', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });
+
+describe('Setup: usage reporting choice', () => {
+  const rep = (forcedOff = false) => ({ enabled: true, noticeSeen: false, forcedOff, lastSentAt: null, lastBody: null });
+  const routes = (forcedOff = false) => ({
+    'GET /api/setup/status': status({ pcoConnected: true, spotifyConnected: true }),
+    'GET /api/auth/me': me,
+    'GET /api/connections': connections(true, true),
+    'GET /api/mappings': [mapping()],
+    'GET /api/pco/service-types': [],
+    'GET /api/spotify/playlists': [],
+    'GET /api/reporting': rep(forcedOff),
+    'POST /api/setup/complete': { setupComplete: true },
+  });
+
+  it('is checked by default and sends true on Finish', async () => {
+    const calls = mockApi(routes());
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const box = await screen.findByRole('checkbox', { name: 'Send anonymous usage counts to help improve the app' });
+    expect(box).toBeChecked();
+    expect(screen.getByRole('link', { name: 'What’s sent?' })).toHaveAttribute('target', '_blank');
+    await userEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({ reportingEnabled: true }));
+  });
+
+  it('unchecking sends false on Finish', async () => {
+    const calls = mockApi(routes());
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Send anonymous usage counts to help improve the app' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({ reportingEnabled: false }));
+  });
+
+  it('is hidden when forced off', async () => {
+    mockApi(routes(true));
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await screen.findByRole('button', { name: 'Finish setup' });
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /anonymous usage counts/ })).not.toBeInTheDocument());
+  });
+});

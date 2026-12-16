@@ -145,3 +145,21 @@ describe('Top bar focus ring', () => {
     expect(/\.nav a\s*\{[^}]*padding:\s*[\d.]+rem 0\.5rem/.test(css)).toBe(true);
   });
 });
+
+describe('Footer: diagnostics link', () => {
+  it('prefills the issue body when diagnostics are available', async () => {
+    signedIn('default', { 'GET /api/diagnostics': { text: 'v1 details' } });
+    app();
+    const link = await screen.findByRole('link', { name: 'Report a problem or suggest an idea' });
+    await waitFor(() => expect(link.getAttribute('href')).toContain('issues/new?body='));
+    expect(link.getAttribute('href')).toBe(`https://github.com/jmheist/pco-playlist-sync/issues/new?body=${encodeURIComponent('v1 details')}`);
+  });
+
+  it('keeps the plain link on a 401', async () => {
+    signedIn('default', { 'GET /api/diagnostics': reply(401, { code: 'unauthorized', error: 'x' }) });
+    app();
+    const link = await screen.findByRole('link', { name: 'Report a problem or suggest an idea' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(link).toHaveAttribute('href', 'https://github.com/jmheist/pco-playlist-sync/issues/new/choose');
+  });
+});

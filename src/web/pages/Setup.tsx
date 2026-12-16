@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { browser } from '../browser';
 import { api, friendlyError, type Connections, type Mapping, type SetupStatus } from '../api';
 import { Brand } from '../components/Brand';
-import { Footer } from '../components/Footer';
+import { Footer, USAGE_DOCS_URL } from '../components/Footer';
 import { ConfirmAction } from '../components/ConfirmAction';
 import { MappingForm } from '../components/MappingForm';
 import { restartPolling } from './Settings';
@@ -315,7 +315,13 @@ function SetupPlaylistItem({ m }: { m: Mapping }) {
 function PlaylistsStep({ onDone }: { onDone: () => void }) {
   const mappings = useQuery({ queryKey: ['mappings'], queryFn: api.mappings });
   const [saved, setSaved] = useState<string | null>(null);
-  const finish = useMutation({ mutationFn: api.completeSetup, onSuccess: onDone });
+  const reporting = useQuery({ queryKey: ['reporting'], queryFn: api.reporting, retry: false });
+  const [sendCounts, setSendCounts] = useState(true);
+  const showReporting = reporting.isSuccess && !reporting.data.forcedOff;
+  const finish = useMutation({
+    mutationFn: () => api.completeSetup(showReporting ? { reportingEnabled: sendCounts } : undefined),
+    onSuccess: onDone,
+  });
   const count = mappings.data?.length ?? 0;
   return (
     <div>
@@ -346,8 +352,19 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
       />
       <div className="finish">
         {count === 0 && <p className="muted">You can also finish now and build playlists later.</p>}
+        {showReporting && (
+          <p>
+            <label>
+              <input type="checkbox" checked={sendCounts} onChange={(e) => setSendCounts(e.target.checked)} />
+              Send anonymous usage counts to help improve the app
+            </label>{' '}
+            <a href={USAGE_DOCS_URL} target="_blank" rel="noopener noreferrer">
+              What’s sent?
+            </a>
+          </p>
+        )}
         {finish.isError && <ErrorText error={finish.error} />}
-        <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate()} disabled={finish.isPending}>
+        <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
           {finish.isPending ? 'Finishing…' : 'Finish setup'}
         </button>
       </div>

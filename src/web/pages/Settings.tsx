@@ -9,6 +9,7 @@ import { Logs } from './Logs';
 import { Users } from './Users';
 import { browser } from '../browser';
 import { ConfirmAction } from '../components/ConfirmAction';
+import { USAGE_DOCS_URL } from '../components/Footer';
 import { CopyText } from '../components/CopyText';
 import { Tabs } from '../components/Tabs';
 import { SkipWordsField } from '../components/SkipWordsField';
@@ -514,6 +515,70 @@ function Backups({ isOwner }: { isOwner: boolean }) {
   );
 }
 
+/** The switch for anonymous usage counts, with the exact last report on request. Opened at #usage-reporting. */
+function UsageReporting() {
+  const qc = useQueryClient();
+  const { hash } = useLocation();
+  const reporting = useQuery({ queryKey: ['reporting'], queryFn: api.reporting });
+  const [showLast, setShowLast] = useState(false);
+  const save = useMutation({
+    mutationFn: api.setReporting,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['reporting'] }),
+  });
+  const loaded = reporting.isSuccess;
+  useEffect(() => {
+    if (loaded && hash === '#usage-reporting') document.getElementById('usage-reporting')?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, hash]);
+  const r = reporting.data;
+  return (
+    <section id="usage-reporting">
+      <h2 className="panel-subhead">Usage reporting</h2>
+      {reporting.isError && <p className="muted">Couldn’t load this setting right now.</p>}
+      {r?.forcedOff && <p className="muted">Usage reporting is turned off for this install (REPORTING=off).</p>}
+      {r && !r.forcedOff && (
+        <>
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={r.enabled}
+                disabled={save.isPending}
+                onChange={(e) => save.mutate({ enabled: e.target.checked })}
+              />
+              Send anonymous usage counts
+            </label>
+          </div>
+          <p className="muted">
+            Once a day this app sends counts like how many playlists you have and which errors happened, so the developer can see
+            how it’s used and what to fix. Never names, songs, plans or your church.{' '}
+            <a href={USAGE_DOCS_URL} target="_blank" rel="noopener noreferrer">
+              What’s sent?
+            </a>
+          </p>
+          {save.isError && (
+            <p className="error" role="alert">
+              {friendlyError(save.error)}
+            </p>
+          )}
+          <button type="button" className="link" aria-expanded={showLast} onClick={() => setShowLast(!showLast)}>
+            Show the last report
+          </button>
+          {showLast &&
+            (r.lastBody ? (
+              <>
+                <p className="muted small">Sent {r.lastSentAt ? new Date(r.lastSentAt).toLocaleString() : ''}</p>
+                <pre className="json small">{JSON.stringify(r.lastBody, null, 2)}</pre>
+              </>
+            ) : (
+              <p className="muted">Nothing has been sent yet.</p>
+            ))}
+        </>
+      )}
+    </section>
+  );
+}
+
 function Version() {
   const updates = useQuery({ queryKey: ['updates'], queryFn: api.updates });
   if (updates.isPending) return <p className="muted">Checking for updates…</p>;
@@ -671,6 +736,7 @@ export function Settings() {
                 <>
                   <h2>Backups</h2>
                   <Backups isOwner={me.data?.role === 'owner'} />
+                  <UsageReporting />
                   <h2 className="panel-subhead">Version and updates</h2>
                   <Version />
                 </>
