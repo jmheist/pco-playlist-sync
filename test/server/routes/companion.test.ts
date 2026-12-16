@@ -115,6 +115,19 @@ describe('Companion endpoints with an API key', () => {
     });
   });
 
+  it('reports a setlist waiting for songs as ok, keeping the reason; other attention stays needs_attention', async () => {
+    const m = await connectedWithSetlist();
+    const { key } = await newKey();
+    db.update(mappings).set({ state: 'needs_attention', attentionReason: 'waiting_for_songs' }).run();
+    const status = (await withKey(key, 'GET', '/api/status')).json().mappings[0];
+    expect(status).toMatchObject({ id: m.id, state: 'ok', attentionReason: 'waiting_for_songs' });
+    const listed = (await withKey(key, 'GET', '/api/playlists')).json()[0];
+    expect(listed).toMatchObject({ state: 'ok', attentionReason: 'waiting_for_songs' });
+
+    db.update(mappings).set({ attentionReason: 'sync_error' }).run();
+    expect((await withKey(key, 'GET', '/api/status')).json().mappings[0]).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
+  });
+
   it('GET /status and GET /playlists make zero Spotify (or PCO) calls; track counts come from the last sync', async () => {
     const m = await connectedWithSetlist();
     const { key } = await newKey();

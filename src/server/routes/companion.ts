@@ -19,6 +19,12 @@ export function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCtx): vo
   const sync = syncActions(ctx);
 
   const rows = () => db.select().from(mappings).orderBy(asc(mappings.createdAt), asc(mappings.id)).all();
+  /**
+   * A setlist waiting for its next plan's songs is fine (it plays the last plan's songs meanwhile), so Companion
+   * sees `ok`; `attentionReason` still says `waiting_for_songs`.
+   */
+  const stateOf = (m: { state: string; attentionReason: string | null }) =>
+    m.attentionReason === 'waiting_for_songs' ? 'ok' : m.state;
 
   // DB only: no PCO or Spotify calls (Companion polls this every few seconds).
   app.get('/api/status', { preHandler: requireUserOrApiKey }, async () => {
@@ -29,7 +35,7 @@ export function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCtx): vo
         name: m.name,
         type: m.type,
         enabled: m.enabled,
-        state: m.state,
+        state: stateOf(m),
         attentionReason: m.attentionReason,
         lastSyncedAt: m.lastSyncedAt,
         trackCount: m.lastTrackCount, // as of the last successful sync
@@ -51,7 +57,7 @@ export function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCtx): vo
       name: m.name,
       type: m.type,
       enabled: m.enabled,
-      state: m.state,
+      state: stateOf(m),
       attentionReason: m.attentionReason,
       lastSyncedAt: m.lastSyncedAt,
       spotifyPlaylistId: m.spotifyPlaylistId,
