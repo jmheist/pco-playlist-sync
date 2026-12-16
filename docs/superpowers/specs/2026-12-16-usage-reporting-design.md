@@ -68,7 +68,7 @@ sets the URL once Jacob has deployed. Worker name: `pco-playlist-sync-reports` (
 ```jsonc
 {
   "schema": 1,
-  "installId": "uuid v4",            // random, made on first send, stored in settings; never derived from anything
+  "installId": "uuid v4",            // random, made on first send, stored in <dataDir>/install-id; never derived from anything
   "appVersion": "0.0.0-beta.26",
   "updateChannel": "beta",           // stable | beta
   "runtime": "docker",               // docker | node (whether /.dockerenv exists)
@@ -128,12 +128,13 @@ with status 429 → `spotify_rate_limit`; `PlaylistMissingError` → `playlist_m
 - **Env var `REPORTING=off`** turns it off for good and hides the switch, the setup checkbox and the
   upgrade banner (for people who manage the app through Docker settings). The settings API reports
   `reportingForcedOff: true` so the UI knows. (Claude's call.)
-- **Backups:** a downloaded backup and a restore both clear `reportingInstallId`, `reportingLastSentAt` and
-  `reportingLastBody`, so a copied install counts as a new one and never collides with the original.
+- **Backups:** the install ID lives in its own file, `<dataDir>/install-id` (like `secret.key`), not in the
+  database, so a backup never carries it: a restored copy on a new machine gets a new ID, and restoring a backup
+  on the same machine keeps it. A downloaded backup also drops `reportingLastSentAt` and `reportingLastBody`.
   (Claude's call.)
 - Turning it off or on writes an audit row (`settings.changed`, as usual).
-- New settings: `reportingEnabled` (boolean), `reportingNoticeSeen` (boolean), `reportingInstallId`
-  (uuid | null), `reportingLastSentAt` (number | null), `reportingLastBody` (the JSON | null).
+- New settings: `reportingEnabled` (boolean, default true), `reportingNoticeSeen` (boolean, default false),
+  `reportingLastSentAt` (number | null), `reportingLastBody` (the JSON | null).
 
 ## Part 3 — the Worker (`reporter/` folder in this repo)
 
