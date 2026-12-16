@@ -135,6 +135,8 @@ If the port is already in use, the installer stops with a message before changin
 
    Before the first stable release (0.1.0), use `PPS_VERSION=beta`.
 
+   To turn off the anonymous daily usage counts for good, add `REPORTING=off` on a line of its own. See [Usage reporting](usage-reporting.md).
+
 4. Start the app:
 
    ```sh

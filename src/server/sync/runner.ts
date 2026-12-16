@@ -5,8 +5,10 @@ import { PcoAuthError, PcoVersionUnsupportedError } from '../pco/http.js';
 import { SpotifyAuthBrokenError } from '../spotify/auth.js';
 import type { AttentionReason, MappingState, SyncedSong } from '../../shared/types.js';
 import { renderName } from '../../shared/playlistName.js';
+import type { ErrorKind } from '../../shared/report.js';
 import { renderDescription } from '../../shared/playlistDescription.js';
 import { applyPlaylist, PlaylistMissingError } from './apply.js';
+import { errorKind } from './errorKind.js';
 import { desiredForMapping, type MappingRow, type SyncCtx } from './desired.js';
 import { refreshTracksIfDue } from './trackRefresh.js';
 
@@ -84,7 +86,7 @@ function recordItem(
   runId: string,
   m: MappingRow,
   startedAt: Date,
-  v: { result: MappingResult['result']; added?: string[]; removed?: string[]; songs?: SyncedSong[]; error?: string },
+  v: { result: MappingResult['result']; added?: string[]; removed?: string[]; songs?: SyncedSong[]; error?: string; errorKind?: ErrorKind },
 ): void {
   ctx.db
     .insert(syncRunItems)
@@ -97,6 +99,7 @@ function recordItem(
       removedJson: JSON.stringify(v.removed ?? []),
       songsJson: v.songs === undefined ? null : JSON.stringify(v.songs),
       error: v.error ?? null,
+      errorKind: v.errorKind ?? null,
       startedAt,
       finishedAt: ctx.now(),
     })
@@ -231,7 +234,7 @@ async function runOne(
           : undefined;
     const reason: AttentionReason = fatal?.reason ?? (e instanceof PlaylistMissingError ? 'playlist_missing' : 'sync_error');
     setMapping(ctx, m.id, { state: 'needs_attention', attentionReason: reason, ...NO_PLANS });
-    recordItem(ctx, runId, m, startedAt, { result: 'error', error: message(e) });
+    recordItem(ctx, runId, m, startedAt, { result: 'error', error: message(e), errorKind: errorKind(e) });
     return {
       result: { ...base, result: 'error', state: 'needs_attention', attentionReason: reason, error: message(e) },
       ...(fatal ? { fatal } : {}),

@@ -495,3 +495,40 @@ describe('Settings: tabs', () => {
     await waitFor(() => expect(input).toHaveFocus());
   });
 });
+
+describe('Settings: usage reporting', () => {
+  const rep = (o: Record<string, unknown> = {}) => ({ enabled: true, noticeSeen: true, forcedOff: false, lastSentAt: null, lastBody: null, ...o });
+  const open = () => renderWithProviders(<Settings />, { route: '/settings?tab=backups#usage-reporting' });
+
+  it('the switch turns reporting off', async () => {
+    const calls = base({ 'GET /api/reporting': rep(), 'PATCH /api/reporting': rep({ enabled: false }) });
+    open();
+    const sw = await screen.findByRole('switch', { name: 'Send anonymous usage counts' });
+    expect(sw).toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Usage reporting' }).closest('section')).toHaveAttribute('id', 'usage-reporting');
+    await userEvent.click(sw);
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ enabled: false }));
+  });
+
+  it('says nothing has been sent yet', async () => {
+    base({ 'GET /api/reporting': rep() });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the last report' }));
+    expect(screen.getByText('Nothing has been sent yet.')).toBeInTheDocument();
+  });
+
+  it('shows the last report as sent', async () => {
+    base({ 'GET /api/reporting': rep({ lastSentAt: Date.UTC(2026, 11, 9, 12), lastBody: { v: 1, marker: 'xyz' } }) });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the last report' }));
+    expect(await screen.findByText(/"marker": "xyz"/)).toBeInTheDocument();
+    expect(screen.getByText(/^Sent /)).toBeInTheDocument();
+  });
+
+  it('replaces the switch with a note when forced off', async () => {
+    base({ 'GET /api/reporting': rep({ forcedOff: true }) });
+    open();
+    expect(await screen.findByText('Usage reporting is turned off for this install (REPORTING=off).')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+});

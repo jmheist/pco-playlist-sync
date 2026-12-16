@@ -162,7 +162,7 @@ export async function fastSetup(app: RunningApp): Promise<Seeded> {
       'create setlist mapping',
     )
   ).json()) as { mapping: { id: string; name: string } };
-  await ok(api.post('/api/setup/complete'), 'complete setup');
+  await ok(api.post('/api/setup/complete', { data: { reportingEnabled: true } }), 'complete setup');
   return { api, storageState: await api.storageState(), mapping: created.mapping };
 }
 

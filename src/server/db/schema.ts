@@ -228,6 +228,8 @@ export const syncRunItems = sqliteTable(
     // Feeds the review screen's "used by" (songId/arrangementId) and the playlist's song list.
     songsJson: text('songs_json'),
     error: text('error'),
+    // Coarse ErrorKind (shared/report) for failed items; null on success and on rows from before it existed.
+    errorKind: text('error_kind'),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
   },

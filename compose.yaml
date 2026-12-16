@@ -17,6 +17,7 @@ services:
       TLS_MODE: ${TLS_MODE:-off}
       TRUST_PROXY: ${TRUST_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      REPORTING: ${REPORTING:-}
     restart: unless-stopped
     # Room for a running sync to finish (the app waits up to 90 s) before Docker kills it.
     stop_grace_period: 2m

@@ -96,7 +96,7 @@ export function createDownloadBackup(dbPath: string, tmpDir: string, meta: Backu
   try {
     const copy = new Database(target, { fileMustExist: true });
     try {
-      copy.exec('DELETE FROM secrets; DELETE FROM sessions;');
+      copy.exec("DELETE FROM secrets; DELETE FROM sessions; DELETE FROM settings WHERE key = 'reportingLastReport';");
       copy.exec('VACUUM'); // drops the deleted rows' pages so nothing recoverable stays in the file
     } finally {
       copy.close();

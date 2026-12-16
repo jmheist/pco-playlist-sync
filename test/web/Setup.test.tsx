@@ -258,3 +258,68 @@ describe('Setup wizard', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });
+
+describe('Setup: usage reporting choice', () => {
+  const rep = (forcedOff = false) => ({ enabled: true, noticeSeen: false, forcedOff, lastSentAt: null, lastBody: null });
+  const routes = (forcedOff = false) => ({
+    'GET /api/setup/status': status({ pcoConnected: true, spotifyConnected: true }),
+    'GET /api/auth/me': me,
+    'GET /api/connections': connections(true, true),
+    'GET /api/mappings': [mapping()],
+    'GET /api/pco/service-types': [],
+    'GET /api/spotify/playlists': [],
+    'GET /api/reporting': rep(forcedOff),
+    'POST /api/setup/complete': { setupComplete: true },
+  });
+
+  it('is checked by default and sends true on Finish', async () => {
+    const calls = mockApi(routes());
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const box = await screen.findByRole('checkbox', { name: 'Send anonymous usage counts to help improve the app' });
+    expect(box).toBeChecked();
+    expect(screen.getByRole('link', { name: 'What’s sent?' })).toHaveAttribute('target', '_blank');
+    await userEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({ reportingEnabled: true }));
+  });
+
+  it('unchecking sends false on Finish', async () => {
+    const calls = mockApi(routes());
+    renderWithProviders(<Setup />, { route: '/setup' });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Send anonymous usage counts to help improve the app' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({ reportingEnabled: false }));
+  });
+
+  it('is hidden when forced off, and Finish sends no body', async () => {
+    const calls = mockApi(routes(true));
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/reporting')).toBe(true));
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(screen.queryByRole('checkbox', { name: /anonymous usage counts/ })).not.toBeInTheDocument();
+    await userEvent.click(finish);
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(true));
+    expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({}); // the client sends {} for no choice
+  });
+
+  it('Finish waits for the reporting answer, and sends no body if it failed', async () => {
+    const calls = mockApi({ ...routes(), 'GET /api/reporting': (() => ({ __status: 500, body: { code: 'x', error: 'x' } })) as never });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await waitFor(() => expect(finish).toBeEnabled());
+    await userEvent.click(finish);
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(true));
+    expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({}); // the client sends {} for no choice
+  });
+
+  it('Finish stays disabled while the reporting answer is pending', async () => {
+    const calls = mockApi(routes());
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => (String(input).startsWith('/api/reporting') ? new Promise(() => {}) : inner(input, init)));
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await userEvent.click(finish);
+    expect(finish).toBeDisabled();
+    expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(false);
+  });
+});

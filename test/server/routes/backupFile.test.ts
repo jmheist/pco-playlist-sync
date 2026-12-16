@@ -7,6 +7,7 @@ import { createBackup } from '../../../src/server/backup/backup.js';
 import { openDb } from '../../../src/server/db/client.js';
 import { SCHEMA_VERSION } from '../../../src/server/db/migrate.js';
 import { secrets, sessions, users } from '../../../src/server/db/schema.js';
+import { createSettings } from '../../../src/server/settings/settings.js';
 import { createAppServices } from '../../../src/server/services.js';
 import { buildRouteTestApp, connectPco, OWNER, sessionCookieOf, setupOwner, useMockServers } from '../../helpers/app.js';
 import { trackDb } from '../../helpers/db.js';
@@ -322,5 +323,22 @@ describe('restoring a stripped backup', () => {
     expect(services.settings.get('orgTimeZone')).toBe('America/Chicago');
     expect(restored.select().from(users).all().map((u) => u.email)).toEqual([OWNER.email]);
     expect(db.select().from(secrets).all().length).toBeGreaterThan(0);
+  });
+});
+
+describe('GET /api/backups/download: usage report', () => {
+  it('leaves the last usage report out of the downloaded copy', async () => {
+    const { app, db, dataDir } = await buildRouteTestApp({ now: new Date('2026-12-09T03:00:00Z') });
+    const cookie = await setupOwner(app);
+    createSettings(db).set('reportingLastReport', { sentAt: 1, body: '{"installId":"secret-iid"}' }, { kind: 'system' }, { action: 'reporting.sent', targetType: 'reporting' });
+    const res = await app.inject({ method: 'GET', url: '/api/backups/download', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    const out = join(dataDir, 'downloaded-report.db');
+    writeFileSync(out, res.rawPayload);
+    const copy = new Database(out, { readonly: true });
+    expect(copy.prepare("SELECT count(*) n FROM settings WHERE key = 'reportingLastReport'").get()).toEqual({ n: 0 });
+    copy.close();
+    expect(res.rawPayload.includes(Buffer.from('secret-iid'))).toBe(false);
+    expect(createSettings(db).get('reportingLastReport')).not.toBeNull();
   });
 });

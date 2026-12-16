@@ -1,5 +1,6 @@
 // Typed wrappers for the app's own JSON API. Same-origin only; every write sends a JSON body.
 import type { AttentionReason, MappingState, PlanRef, PlanSong, PlaylistType, ReviewReason, SpotifyTrack, SyncedSong, WaitingPlanRef } from '../shared/types';
+import type { ReportV1 } from '../shared/report';
 import type { ThemeData, ThemeEntry } from '../shared/theme/model';
 export type { ThemeData, ThemeEntry };
 
@@ -17,6 +18,13 @@ export interface SetupStatus {
   pcoConnected: boolean;
   spotifyConnected: boolean;
   setupComplete: boolean;
+}
+export interface ReportingState {
+  enabled: boolean;
+  noticeSeen: boolean;
+  forcedOff: boolean;
+  lastSentAt: number | null;
+  lastBody: ReportV1 | null;
 }
 export interface Connections {
   pco: {
@@ -317,7 +325,8 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
     const b = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
     const code = typeof b.code === 'string' ? b.code : `http_${res.status}`;
     const message = typeof b.error === 'string' ? b.error : `Request failed (HTTP ${res.status})`;
-    if (res.status === 401 && path !== '/api/auth/login') onUnauthorized?.();
+    // The footer probes diagnostics on every page, signed in or not, so its 401 must not send anyone to sign in.
+    if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/diagnostics') onUnauthorized?.();
     throw new ApiError(res.status, code, message, b);
   }
   return data as T;
@@ -360,7 +369,12 @@ export const api = {
   // ---- setup ----
   setupStatus: () => get<SetupStatus>('/api/setup/status'),
   createOwner: (email: string, password: string) => request<PublicUser>('POST', '/api/setup/owner', { email, password }),
-  completeSetup: () => request<{ setupComplete: true }>('POST', '/api/setup/complete'),
+  completeSetup: (body?: { reportingEnabled?: boolean }) => request<{ setupComplete: true }>('POST', '/api/setup/complete', body),
+
+  // ---- usage reporting and diagnostics ----
+  reporting: () => get<ReportingState>('/api/reporting'),
+  setReporting: (patch: { enabled?: boolean; noticeSeen?: boolean }) => request<ReportingState>('PATCH', '/api/reporting', patch),
+  diagnostics: () => get<{ text: string }>('/api/diagnostics'),
 
   // ---- connections ----
   connections: () => get<Connections>('/api/connections'),

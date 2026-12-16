@@ -41,12 +41,18 @@ test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, P
   await expect(page.getByRole('status').filter({ hasText: `Saved “${E2E.setlistName}”` })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Add another playlist' })).toBeVisible();
 
+  // The last step offers anonymous usage counts, on by default, with a link to what is sent.
+  await expect(page.getByLabel('Send anonymous usage counts to help improve the app')).toBeChecked();
+  await expect(page.getByRole('link', { name: 'What’s sent?' })).toBeVisible();
+
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page.getByRole('heading', { name: 'Setup is complete' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to your playlists' }).click();
 
   // Playlists page: the playlist is up to date, and the ambiguous and explicit-only songs are flagged.
   await expect(page.getByRole('heading', { level: 1, name: 'Playlists' })).toBeVisible();
+  // Choosing in the wizard counted as seeing the notice, so Playlists shows no reporting notice.
+  await expect(page.getByText('This version sends anonymous usage counts')).toHaveCount(0);
   const card = page.getByRole('article', { name: E2E.setlistName });
   await expect(card).toBeVisible();
   await expect(card.getByText('Up to date')).toBeVisible();
