@@ -135,6 +135,7 @@ services:
       TLS_MODE: ${TLS_MODE:-off}
       TRUST_PROXY: ${TRUST_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      REPORTING: ${REPORTING:-}
     restart: unless-stopped
     stop_grace_period: 2m
 COMPOSE

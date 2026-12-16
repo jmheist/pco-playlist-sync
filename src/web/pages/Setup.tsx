@@ -318,9 +318,14 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
   const reporting = useQuery({ queryKey: ['reporting'], queryFn: api.reporting, retry: false });
   const [sendCounts, setSendCounts] = useState(true);
   const showReporting = reporting.isSuccess && !reporting.data.forcedOff;
+  const qc = useQueryClient();
   const finish = useMutation({
     mutationFn: () => api.completeSetup(showReporting ? { reportingEnabled: sendCounts } : undefined),
-    onSuccess: onDone,
+    onSuccess: () => {
+      // Finishing counts as seeing the reporting notice; don't let the Playlists page show it from the cached answer.
+      void qc.invalidateQueries({ queryKey: ['reporting'] });
+      onDone();
+    },
   });
   const count = mappings.data?.length ?? 0;
   return (

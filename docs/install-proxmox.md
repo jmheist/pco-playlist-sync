@@ -94,6 +94,8 @@ Use Proxmox's own backup (Datacenter, Backup) for the container. It covers the a
 
    Before the first stable release (0.1.0), use `PPS_VERSION=beta`.
 
+   To turn off the anonymous daily usage counts for good, add `REPORTING=off` on a line of its own. See [Usage reporting](usage-reporting.md).
+
 5. Start it and open `http://<the machine's address>:8888`:
 
    ```sh
