@@ -6,7 +6,7 @@ PCO Playlist Sync keeps Spotify playlists up to date from your Planning Center S
 
 ## What it does
 
-You pick a Planning Center service type (for example "Sunday Morning"). The app reads its plans and builds a Spotify playlist. It looks every song up on Spotify, and it asks a person to check the ones it is not sure about. It repeats this every hour by default, and you can press **Refresh** at any time.
+You pick a Planning Center service type (for example "Sunday Morning"). The app reads its plans and builds a Spotify playlist. It looks every song up on Spotify, and it asks a person to check the ones it is not sure about. It repeats this every hour by default, and you can press **Refresh all**, or the refresh button on a playlist's card, at any time.
 
 There are three kinds of playlist:
 

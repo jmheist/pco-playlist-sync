@@ -264,21 +264,6 @@ describe('Playlists', () => {
     expect(within(group).queryByRole('checkbox', { name: /couldn.t be loaded/ })).not.toBeInTheDocument();
   });
 
-  it('Duplicate keeps plans whose lookup failed', async () => {
-    const m = unloaded();
-    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
-    renderWithProviders(<Playlists />, { route: '/playlists' });
-    const c = await card('Christmas');
-    await userEvent.click(within(c).getByRole('button', { name: 'More for Christmas' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
-    const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
-    const group = await within(panel).findByRole('group', { name: 'Plans' });
-    await within(group).findByRole('checkbox', { name: /New Year/ });
-    expect(within(group).getAllByRole('checkbox', { checked: true })).toHaveLength(2);
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
-    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['a', 'b'] }));
-  });
-
   it('a plan card summarises its plans and says how many are gone from Planning Center', async () => {
     const m = planMapping({ planIds: ['p8', 'p9', 'x1', 'x2'], missingPlanCount: 2 });
     base({ 'GET /api/mappings': [m] });
@@ -294,61 +279,6 @@ describe('Playlists', () => {
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Christmas');
     expect(within(c).getByText('1 plan is no longer in Planning Center')).toBeInTheDocument();
-  });
-
-  it('Duplicate copies a plan playlist\u2019s plans', async () => {
-    const m = planMapping();
-    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
-    renderWithProviders(<Playlists />, { route: '/playlists' });
-    const c = await card('Christmas');
-    await userEvent.click(within(c).getByRole('button', { name: 'More for Christmas' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
-    const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
-    const group = await within(panel).findByRole('group', { name: 'Plans' });
-    await within(group).findByRole('checkbox', { name: /New Year/ });
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
-    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ type: 'plan', planIds: ['p8', 'p9'] }));
-  });
-
-  it('Duplicate opens the add form with the same settings and a new playlist, and saves a copy', async () => {
-    const m = mapping({ type: 'songbook', name: 'Sunday Morning – Songbook', weeksBack: 10, weeksAhead: 6, public: true });
-    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2', name: 'Sunday Morning – Songbook (copy)' }))) });
-    renderWithProviders(<Playlists />, { route: '/playlists' });
-    const c = await card('Sunday Morning – Songbook');
-    await userEvent.click(within(c).getByRole('button', { name: 'More for Sunday Morning – Songbook' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
-    const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
-    expect(within(panel).getByText(/isn’t touched/)).toBeInTheDocument();
-    expect(within(panel).getByRole('radio', { name: /Songbook/ })).toBeChecked();
-    await waitFor(() => expect(within(panel).getByLabelText('Service type in Planning Center')).toHaveValue('st1'));
-    expect(within(panel).getByLabelText('Weeks back')).toHaveValue(10);
-    expect(within(panel).getByLabelText('Playlist name')).toHaveValue('Sunday Morning – Songbook (copy)');
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
-    await waitFor(() =>
-      expect(calls.find((x) => x.method === 'POST')?.body).toEqual({
-        type: 'songbook',
-        serviceTypeId: 'st1',
-        playlist: { create: { name: 'Sunday Morning – Songbook (copy)', public: true } },
-        weeksBack: 10,
-        weeksAhead: 6,
-        confirmReplace: false,
-      }),
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent('Sunday Morning – Songbook (copy) was added.');
-  });
-
-  it('Duplicate carries the description text', async () => {
-    const m = mapping({ type: 'songbook', name: 'Sunday Morning – Songbook', description: 'All the songs' });
-    const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
-    renderWithProviders(<Playlists />, { route: '/playlists' });
-    const c = await card('Sunday Morning – Songbook');
-    await userEvent.click(within(c).getByRole('button', { name: 'More for Sunday Morning – Songbook' }));
-    await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
-    const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
-    expect(within(panel).getByLabelText('Description')).toHaveValue('All the songs');
-    await waitFor(() => expect(within(panel).getByLabelText('Service type in Planning Center')).toHaveValue('st1'));
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save playlist' }));
-    await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({ description: 'All the songs' }));
   });
 
   it('Edit pre-fills the description and sends it only when changed', async () => {
@@ -406,44 +336,31 @@ describe('Playlists', () => {
     expect(await within(c).findByRole('alert')).toHaveTextContent(/no longer exists/);
   });
 
-  it('lists the songs with a Change match link to the review screen', async () => {
-    base({
-      'GET /api/mappings/m1/songs': {
-        songs: [
-          {
-            songId: 's1',
-            arrangementId: 'a1',
-            title: 'Great Is Thy Faithfulness',
-            author: 'Thomas Chisholm',
-            trackId: 'c1',
-            source: 'auto',
-            reviewReason: null,
-            track: { id: 'c1', name: 'Great Is Thy Faithfulness (Live)', artists: ['Band'] },
-          },
-          { songId: 's2', arrangementId: null, title: 'Way Maker', author: null, trackId: null, source: 'auto', reviewReason: 'no_match', track: null },
-        ],
-      },
-    });
+  it('links to the playlist\u2019s songs page instead of listing songs on the card', async () => {
+    base();
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card();
-    await userEvent.click(within(c).getByRole('button', { name: /^Songs/ }));
-    const list = await within(c).findByRole('list', { name: /Songs on/ });
-    expect(within(list).getByText('Great Is Thy Faithfulness (Live)')).toBeInTheDocument();
-    const links = within(list).getAllByRole('link', { name: /Change match/ });
-    expect(links[0]).toHaveAttribute('href', '/review?songId=s1&arrangementId=a1');
-    expect(links[1]).toHaveAttribute('href', '/review?songId=s2');
-    expect(within(list).getByText(/No match/)).toBeInTheDocument();
+    expect(within(c).getByRole('link', { name: 'Songs on Sunday Morning – Setlist' })).toHaveAttribute('href', '/playlists/m1/songs');
+    expect(within(c).queryByRole('list', { name: /Songs on/ })).toBeNull();
   });
 
-  it('deletes a mapping after confirmation', async () => {
+  it('has no Duplicate and no More toggle', async () => {
+    base();
+    renderWithProviders(<Playlists />, { route: '/playlists' });
+    const c = await card();
+    expect(within(c).queryByRole('button', { name: /^Duplicate/ })).toBeNull();
+    expect(within(c).queryByRole('button', { name: /^More for/ })).toBeNull();
+  });
+  it('deletes a mapping from the trash icon, only after confirmation', async () => {
     const calls = base({ 'DELETE /api/mappings/m1': reply(204, undefined) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card();
-    expect(within(c).queryByRole('button', { name: /^Delete/ })).toBeNull(); // behind More
-    await userEvent.click(within(c).getByRole('button', { name: /^More for/ }));
-    expect(within(c).getByRole('button', { name: /^More for/ })).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(within(c).getByRole('button', { name: /^Delete/ }));
+    const trash = within(c).getByRole('button', { name: 'Delete Sunday Morning – Setlist' });
+    expect(trash).toHaveAttribute('title', 'Delete');
+    expect(trash).not.toHaveTextContent('Delete'); // an icon button
+    await userEvent.click(trash);
     expect(calls.some((x) => x.method === 'DELETE')).toBe(false);
+    expect(within(c).getByText('Stop syncing and delete this mapping? The playlist stays on Spotify.')).toBeInTheDocument();
     await userEvent.click(within(c).getByRole('button', { name: 'Yes, delete' }));
     await waitFor(() => expect(calls.some((x) => x.method === 'DELETE' && x.path === '/api/mappings/m1')).toBe(true));
   });

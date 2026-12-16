@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Icon, type IconName } from './Icon';
 
 interface Props {
   /** Visible button text, e.g. "Remove". */
@@ -12,15 +13,18 @@ interface Props {
   onConfirm: () => void;
   busy?: boolean;
   danger?: boolean;
+  /** Show this icon instead of the label; the label becomes the tooltip. */
+  icon?: IconName;
 }
 
 /** A button that asks once, inline, before doing something hard to undo. */
-export function ConfirmAction({ label, ariaLabel, question, confirmLabel, onConfirm, busy = false, danger = false }: Props) {
+export function ConfirmAction({ label, ariaLabel, question, confirmLabel, onConfirm, busy = false, danger = false, icon }: Props) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
+    const cls = `${danger ? 'secondary danger' : 'secondary'}${icon ? ' icon-button' : ''}`;
     return (
-      <button type="button" className={danger ? 'secondary danger' : 'secondary'} aria-label={ariaLabel} onClick={() => setAsking(true)}>
-        {label}
+      <button type="button" className={cls} aria-label={ariaLabel ?? (icon ? label : undefined)} title={icon ? label : undefined} onClick={() => setAsking(true)}>
+        {icon ? <Icon name={icon} /> : label}
       </button>
     );
   }

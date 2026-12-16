@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
-import type { MatchSource } from '../../shared/types';
-import { api, ApiError, friendlyError, type Mapping, type MappingSong, type UpdateMapping } from '../api';
+import { api, ApiError, friendlyError, type Mapping, type UpdateMapping } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { ConfirmAction } from '../components/ConfirmAction';
-import { MappingForm, planLabel, type MappingFormInitial } from '../components/MappingForm';
+import { MappingForm, planLabel } from '../components/MappingForm';
+import { Icon } from '../components/Icon';
 import { PlanChecklist, usePlanWindow } from '../components/PlanChecklist';
 import { PlanList, useSetlistPlans, useWindow } from '../components/PlanList';
 import { plansSummary, setlistSummary, songbookSummary } from '../planSummary';
 import { SkipWordsField } from '../components/SkipWordsField';
-import { MAX_PLAYLIST_NAME, namePlanFrom } from '../../shared/playlistName';
+import { namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nameReady, nextPlanOf, PlaylistNameField } from '../components/PlaylistNameField';
 import { descriptionReady, PlaylistDescriptionField } from '../components/PlaylistDescriptionField';
 import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from '../components/PlaylistPicker';
@@ -18,9 +18,7 @@ import type { SkipInput } from '../../shared/planSkip';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
 import { sourceText, stateText, TYPE_LABELS } from '../mappingText';
 import { Attention, Banners, resultText } from '../components/PlaylistStatus';
-import type { FocusState } from './Review';
 
-const SOURCES: Record<MatchSource, string> = { manual: 'Chosen by hand', pco_link: 'Planning Center link', auto: 'Automatic' };
 const weeksValid = (s: string) => /^\d{1,2}$/.test(s) && Number(s) <= 52;
 
 /** Upcoming plans of a setlist's service type (PCO read, cached per service type). */
@@ -351,79 +349,9 @@ export function EditMapping({ m, onDone }: { m: Mapping; onDone: () => void }) {
   );
 }
 
-function SongRow({ s }: { s: MappingSong }) {
-  const title = s.title ?? 'Untitled song';
-  const q = new URLSearchParams({ songId: s.songId });
-  if (s.arrangementId) q.set('arrangementId', s.arrangementId);
-  const focus: FocusState = { title: s.title, author: s.author };
-  return (
-    <li className="song-row">
-      <div className="song-pco">
-        <span className="song-title">{title}</span>
-        {s.author && <span className="muted small">{s.author}</span>}
-      </div>
-      <div className="song-match">
-        {s.track ? (
-          <span>
-            {s.track.name} <span className="muted">· {s.track.artists.join(', ')}</span>
-          </span>
-        ) : s.trackId && SPOTIFY_ID.test(s.trackId) ? (
-          <a href={`https://open.spotify.com/track/${s.trackId}`} target="_blank" rel="noopener noreferrer">
-            Open on Spotify
-          </a>
-        ) : (
-          <span className="muted">No match; left off the playlist</span>
-        )}
-        <span className="song-tags">
-          {s.source && <span className="tag">{SOURCES[s.source]}</span>}
-          {s.reviewReason && <span className="tag tag-warn">Needs review</span>}
-        </span>
-      </div>
-      <Link to={`/review?${q.toString()}`} state={focus} aria-label={`Change match for ${title}`}>
-        Change match
-      </Link>
-    </li>
-  );
-}
-
-function SongList({ m }: { m: Mapping }) {
-  const songs = useQuery({ queryKey: ['mapping-songs', m.id], queryFn: () => api.mappingSongs(m.id) });
-  if (songs.isPending) return <p className="muted">Loading songs…</p>;
-  if (songs.isError) {
-    return (
-      <p className="error" role="alert">
-        {friendlyError(songs.error)}
-      </p>
-    );
-  }
-  if (songs.data.songs.length === 0) return <p className="muted">No songs yet. They appear after the first sync that finds songs.</p>;
-  return (
-    <ul className="songs" aria-label={`Songs on ${m.name}`}>
-      {songs.data.songs.map((s) => (
-        <SongRow key={`${s.songId}:${s.arrangementId ?? ''}`} s={s} />
-      ))}
-    </ul>
-  );
-}
-
 /** A mapping's chosen plans minus the ones Planning Center says no longer exist. */
 function followedPlanIds(m: Mapping): string[] {
   return m.planIds.filter((id) => !m.missingPlanIds.includes(id));
-}
-
-/** The add form's starting values for a copy of a playlist: same settings, a new Spotify playlist. */
-export function duplicateOf(m: Mapping): MappingFormInitial {
-  return {
-    type: m.type,
-    serviceTypeId: m.serviceTypeId ?? '',
-    planIds: followedPlanIds(m),
-    plans: m.plans,
-    weeksBack: m.weeksBack,
-    weeksAhead: m.weeksAhead,
-    name: `${m.nameTemplate ?? m.name} (copy)`.slice(0, MAX_PLAYLIST_NAME),
-    description: m.description ?? '',
-    isPublic: m.public,
-  };
 }
 
 /** One line on the card: what a setlist follows next, how big a songbook is, or which plans a Plans playlist has. */
@@ -450,10 +378,9 @@ function PlanSummary({ m, globalWords }: { m: Mapping; globalWords: string[] | u
   );
 }
 
-function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping) => void }) {
+function MappingPanel({ m }: { m: Mapping }) {
   const qc = useQueryClient();
-  const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
-  const [more, setMore] = useState(false);
+  const [editing, setEditing] = useState(false);
   const del = useMappingMutation(() => api.deleteMapping(m.id));
   const refresh = useMutation({
     mutationFn: () => api.syncMapping(m.id),
@@ -465,17 +392,30 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
   });
   const state = stateText(m);
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: m.type !== 'plan' });
-  const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
-  const moreId = `more-${m.id}`;
+  const frozen = m.state === 'frozen';
   return (
-    <article className={view === 'none' ? 'card' : 'card card-open'} id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
+    <article className={editing ? 'card card-open' : 'card'} id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
       <header className="card-head">
         <div>
           <p className="kicker">
             {TYPE_LABELS[m.type]} · {m.serviceTypeName ?? 'Unknown service type'}
           </p>
-          <h2 id={`pl-${m.id}`} className="card-title">
-            {m.name}
+          <h2 id={`pl-${m.id}`} className="card-title" aria-label={m.name}>
+            {SPOTIFY_ID.test(m.spotifyPlaylistId) ? (
+              <a
+                className="card-title-link"
+                href={`https://open.spotify.com/playlist/${m.spotifyPlaylistId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open ${m.name} in Spotify`}
+                title="Open in Spotify"
+              >
+                {m.name}
+                <Icon name="external" className="card-title-icon" />
+              </a>
+            ) : (
+              m.name
+            )}
           </h2>
         </div>
         <span className={`tag tag-${state.tone}`}>{state.label}</span>
@@ -496,7 +436,7 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
       </dl>
       <Attention m={m} />
       <PlanSummary m={m} globalWords={settings.data?.skipWords} />
-      {m.state === 'frozen' && (
+      {frozen && (
         <p className="muted small">This plan is over, so the playlist no longer changes. It stays on Spotify; delete the mapping when you no longer need it.</p>
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
@@ -518,47 +458,32 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
       <div className="card-actions">
         <button
           type="button"
-          className="secondary"
+          className="secondary icon-button"
           onClick={() => refresh.mutate()}
-          disabled={refresh.isPending || m.state === 'frozen'}
-          aria-label={`Refresh ${m.name}`}
+          disabled={refresh.isPending || frozen}
+          aria-busy={refresh.isPending}
+          aria-label={refresh.isPending ? `Refreshing ${m.name}` : `Refresh ${m.name}`}
+          title={frozen ? 'This plan is over, so there is nothing to refresh' : 'Refresh'}
         >
-          {refresh.isPending ? 'Refreshing…' : 'Refresh'}
-        </button>
-        {SPOTIFY_ID.test(m.spotifyPlaylistId) && (
-          <a
-            className="button secondary"
-            href={`https://open.spotify.com/playlist/${m.spotifyPlaylistId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open in Spotify<span className="visually-hidden">: {m.name}</span>
-          </a>
-        )}
-        <button type="button" className="secondary" aria-expanded={view === 'songs'} aria-label={`Songs on ${m.name}`} onClick={() => toggle('songs')}>
-          Songs
-        </button>
-        <button type="button" className="secondary" aria-expanded={view === 'edit'} aria-label={`Edit ${m.name}`} onClick={() => toggle('edit')}>
-          Edit
+          <Icon name="refresh" className={refresh.isPending ? 'spin' : undefined} />
         </button>
         <button
           type="button"
-          className="link"
-          aria-expanded={more}
-          aria-controls={moreId}
-          aria-label={`More for ${m.name}`}
-          onClick={() => setMore(!more)}
+          className="secondary icon-button"
+          aria-expanded={editing}
+          aria-label={`Edit ${m.name}`}
+          title="Edit"
+          onClick={() => setEditing(!editing)}
         >
-          More
+          <Icon name="edit" />
         </button>
-      </div>
-      {more && (
-        <div className="card-actions" id={moreId}>
-          <button type="button" className="secondary" aria-label={`Duplicate ${m.name}`} onClick={() => onDuplicate(m)}>
-            Duplicate
-          </button>
+        <Link className="button secondary" to={`/playlists/${encodeURIComponent(m.id)}/songs`} aria-label={`Songs on ${m.name}`}>
+          Songs
+        </Link>
+        <span className="card-actions-end">
           <ConfirmAction
             label="Delete"
+            icon="trash"
             ariaLabel={`Delete ${m.name}`}
             question="Stop syncing and delete this mapping? The playlist stays on Spotify."
             confirmLabel="Yes, delete"
@@ -566,10 +491,9 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
             busy={del.isPending}
             danger
           />
-        </div>
-      )}
-      {view === 'edit' && <EditMapping key={m.updatedAt} m={m} onDone={() => setView('none')} />}
-      {view === 'songs' && <SongList m={m} />}
+        </span>
+      </div>
+      {editing && <EditMapping key={m.updatedAt} m={m} onDone={() => setEditing(false)} />}
     </article>
   );
 }
@@ -593,18 +517,8 @@ export function Playlists() {
     },
   });
   const [adding, setAdding] = useState(false);
-  const [copyOf, setCopyOf] = useState<Mapping | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const duplicate = (m: Mapping) => {
-    setCopyOf(m);
-    setAdding(true);
-    setMessage(null);
-    requestAnimationFrame(() => document.getElementById('add-h')?.scrollIntoView?.({ block: 'start' }));
-  };
-  const close = () => {
-    setAdding(false);
-    setCopyOf(null);
-  };
+  const close = () => setAdding(false);
   const { hash } = useLocation();
   const loaded = mappings.isSuccess;
 
@@ -649,16 +563,9 @@ export function Playlists() {
       {adding && (
         <section className="panel" aria-labelledby="add-h">
           <h2 id="add-h" tabIndex={-1}>
-            {copyOf ? `Duplicate “${copyOf.name}”` : 'Add a playlist'}
+            Add a playlist
           </h2>
-          {copyOf && (
-            <p className="muted">
-              Same settings, saved as a new Spotify playlist. Change anything you like first; “{copyOf.name}” isn’t touched.
-            </p>
-          )}
           <MappingForm
-            key={copyOf?.id ?? 'new'}
-            initial={copyOf ? duplicateOf(copyOf) : undefined}
             onSaved={(r) => {
               close();
               setMessage(`${r.mapping.name} was added.`);
@@ -676,7 +583,7 @@ export function Playlists() {
       {mappings.isSuccess && (
         <div className="cards cards-wide">
           {mappings.data.map((m) => (
-            <MappingPanel key={m.id} m={m} onDuplicate={duplicate} />
+            <MappingPanel key={m.id} m={m} />
           ))}
         </div>
       )}
