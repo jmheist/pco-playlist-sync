@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { api, friendlyError, type Mapping, type MappingResult } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { formatDateTime, httpUrl, plural, SPOTIFY_ID } from '../format';
-import { sourceText, stateText, TYPE_LABELS, waitingPlanName } from '../mappingText';
+import { showingPlanName, sourceText, stateText, TYPE_LABELS, waitingPlanName } from '../mappingText';
 
 function resultText(r: MappingResult): string {
   if (r.result === 'error') return `Sync failed: ${r.error ?? 'unknown error'}`;
@@ -16,6 +16,7 @@ function resultText(r: MappingResult): string {
 function Attention({ m }: { m: Mapping }) {
   const qc = useQueryClient();
   const waitingFor = waitingPlanName(m);
+  const showing = showingPlanName(m);
   const recreate = useMutation({
     mutationFn: () => api.recreatePlaylist(m.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['mappings'] }),
@@ -25,8 +26,8 @@ function Attention({ m }: { m: Mapping }) {
     case 'waiting_for_songs':
       return (
         <p className="muted small">
-          Keeping the current songs until {waitingFor ? `the songs for ${waitingFor} are` : 'the next plan’s songs are'} added in
-          Planning Center.
+          {showing ? `Playing the songs from ${showing}` : 'Keeping the current songs'} until{' '}
+          {waitingFor ? `the songs for ${waitingFor} are` : 'the next plan’s songs are'} added in Planning Center.
         </p>
       );
     case 'choose_plan':

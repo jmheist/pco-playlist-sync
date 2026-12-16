@@ -12,7 +12,7 @@ There are three kinds of playlist:
 
 | Kind | What it holds |
 |---|---|
-| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. If that plan has no songs yet, the playlist keeps the current songs and the dashboard shows **Waiting for songs** until they're added in Planning Center. You can pin it to one future plan. |
+| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. If that plan has no songs yet, the playlist plays the songs of the most recent past plan (from the last 90 days, skipped plans left out) and the dashboard shows **Waiting for songs** until they're added in Planning Center. You can pin it to one future plan. |
 | **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
 | **Plans** | One or more specific plans (up to 20) of a service type, for example Easter or a series of Nights of Worship. The songs are in date order. It stops syncing after the last plan's last service time and stays on Spotify as a keepsake. |
 

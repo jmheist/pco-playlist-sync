@@ -23,6 +23,9 @@ export type ReviewReason = 'low_confidence' | 'close_call' | 'no_match' | 'expli
 /** A plan as the sync saw it: `date` is the calendar day in the PCO organization's time zone, `time` the first service start (ISO). */
 export interface PlanRef { id: string; title: string | null; date: string; time: string }
 
+/** The plan a setlist waits on; `showing` is the past plan whose songs fill the playlist meanwhile, when there is one. */
+export type WaitingPlanRef = PlanRef & { showing?: PlanRef };
+
 /** One PCO song of a mapping's desired list and what the sync resolved it to (stored per sync run item). */
 export interface SyncedSong {
   songId: string; arrangementId: string | null;

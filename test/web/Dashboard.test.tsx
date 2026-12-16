@@ -117,6 +117,32 @@ describe('Dashboard', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/mappings/x/recreate-playlist')).toBe(true));
   });
 
+  it('names the past plan a waiting setlist is playing', async () => {
+    base({
+      'GET /api/mappings': [
+        mapping({
+          id: 'w',
+          name: 'Events',
+          state: 'needs_attention',
+          attentionReason: 'waiting_for_songs',
+          attentionPlan: {
+            id: 'p9',
+            title: 'Night of Worship',
+            date: '2099-01-17',
+            time: '2099-01-18T00:30:00.000Z',
+            showing: { id: 'p8', title: 'Night of Prayer', date: '2098-12-13', time: '2098-12-13T23:00:00.000Z' },
+          },
+        }),
+      ],
+    });
+    renderWithProviders(<Dashboard />);
+    const c = await card('Events');
+    expect(within(c).getByText('Waiting for songs')).toBeInTheDocument();
+    expect(
+      within(c).getByText('Playing the songs from Night of Prayer until the songs for Night of Worship are added in Planning Center.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows a reconnect banner when the Spotify sign-in is broken', async () => {
     base({ 'GET /api/connections': conns({ needsReconnect: true }) });
     renderWithProviders(<Dashboard />);

@@ -25,6 +25,12 @@ export function stateText(m: Mapping): { label: string; tone: 'ok' | 'warn' | 'm
   return { label: 'Up to date', tone: 'ok' };
 }
 
+/** The past plan a waiting setlist is playing meanwhile, as the last sync recorded it. */
+export function showingPlanName(m: Mapping): string | null {
+  const p = m.attentionReason === 'waiting_for_songs' ? m.attentionPlan?.showing : null;
+  return p ? (p.title ?? planRefLabel(p)) : null;
+}
+
 /** The plan a "waiting for songs" mapping waits on, as the last sync recorded it. */
 export function waitingPlanName(m: Mapping): string | null {
   if (m.attentionReason !== 'waiting_for_songs' || !m.attentionPlan) return null;
