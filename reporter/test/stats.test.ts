@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderPage } from '../src/page.js';
 import { computeStats } from '../src/stats.js';
-import type { StoredReport } from '../src/store.js';
+import type { InstallSummary, StoredReport } from '../src/store.js';
 import { report } from './helpers.js';
 
 const DAY = 86_400_000;
@@ -9,6 +9,15 @@ const NOW = Date.UTC(2026, 11, 16, 12);
 const stored = (id: string, ago: number, over: Parameters<typeof report>[0] = {}): StoredReport => {
   const body = report({ installId: id, ...over });
   return { receivedAt: NOW - ago, installId: id, appVersion: body.appVersion, body };
+};
+const summaryOf = (rs: StoredReport[]): InstallSummary[] => {
+  const m = new Map<string, InstallSummary>();
+  for (const r of rs) {
+    const e = m.get(r.installId);
+    if (!e) m.set(r.installId, { installId: r.installId, firstSeen: r.receivedAt, lastSeen: r.receivedAt });
+    else { e.firstSeen = Math.min(e.firstSeen, r.receivedAt); e.lastSeen = Math.max(e.lastSeen, r.receivedAt); }
+  }
+  return [...m.values()];
 };
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -20,7 +29,7 @@ describe('computeStats', () => {
     stored(B, DAY, { appVersion: '1.1.0', songs: { auto: 5, pcoLink: 0, manual: 0, unmatched: 5 }, errors: {} }),
     stored(C, 10 * DAY, { appVersion: '1.0.0' }),
   ];
-  const s = computeStats(reports, NOW);
+  const s = computeStats(summaryOf(reports), reports, NOW);
 
   it('counts active installs', () => {
     expect(s.active7).toBe(2);
@@ -58,15 +67,28 @@ describe('computeStats', () => {
       errors: {}, songs: { auto: 0, pcoLink: 0, manual: 0, unmatched: 0 },
       attention: { ok: 1, frozen: 1, choose_plan: 0, no_upcoming: 0, waiting_for_songs: 0, playlist_missing: 0, connection_broken: 0, sync_error: 0 },
     });
-    const c = computeStats([clean], NOW);
+    const c = computeStats(summaryOf([clean]), [clean], NOW);
     expect(c.installs[0]!.topProblem).toBe('—');
     expect(c.unmatchedShare).toBeNull();
   });
 });
 
+describe('computeStats with a long history', () => {
+  it('counts an install first seen long ago and last seen recently as new in its first week only', () => {
+    const old = stored(A, 100 * DAY);
+    const recent = stored(A, DAY);
+    // The summary covers everything; only the last 30 days of bodies are passed.
+    const s = computeStats(summaryOf([old, recent]), [recent], NOW);
+    expect(s.ever).toBe(1);
+    expect(s.active7).toBe(1);
+    expect(s.newPerWeek.reduce((n, w) => n + w.count, 0)).toBe(0);
+  });
+});
+
 describe('renderPage', () => {
   it('escapes values', () => {
-    const s = computeStats([stored(A, DAY)], NOW);
+    const one = [stored(A, DAY)];
+    const s = computeStats(summaryOf(one), one, NOW);
     s.versions['<script>alert(1)</script>'] = 1;
     s.installs[0]!.topProblem = '<img src=x onerror=1>';
     const html = renderPage(s);

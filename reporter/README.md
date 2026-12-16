@@ -12,7 +12,7 @@ Run these from this folder.
 2. `npx wrangler login`
 3. `npx wrangler d1 create pco-playlist-sync-reports` (paste the printed id into `wrangler.toml` as `database_id`)
 4. `npx wrangler d1 migrations apply pco-playlist-sync-reports --remote`
-5. `npx wrangler secret put STATS_PASSWORD`
+5. `npx wrangler secret put STATS_PASSWORD` (use a long random ASCII password, e.g. the output of `openssl rand -base64 24`)
 6. `npx wrangler deploy`
 7. Copy the printed Worker URL (no path; the app appends `/v1/report`) into `DEFAULT_REPORTING_URL` in the app.
 

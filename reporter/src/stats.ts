@@ -1,4 +1,4 @@
-import type { StoredReport } from './store.js';
+import type { InstallSummary, StoredReport } from './store.js';
 import { ATTENTION_KEYS, ERROR_KINDS, REVIEW_KEYS } from './validate.js';
 
 export const DAY = 86_400_000;
@@ -44,7 +44,11 @@ function topOf(counts: Record<string, number | undefined>, skip: string[] = []):
   return best;
 }
 
-export function computeStats(reports: StoredReport[], now: number): Stats {
+/**
+ * `summary` covers every stored install (so "ever" means within the retention window); `reports` need only
+ * cover the last 30 days, which is all the latest-report and 7-day figures use.
+ */
+export function computeStats(summary: InstallSummary[], reports: StoredReport[], now: number): Stats {
   const byInstall = new Map<string, StoredReport[]>();
   for (const r of reports) {
     const list = byInstall.get(r.installId);
@@ -52,7 +56,7 @@ export function computeStats(reports: StoredReport[], now: number): Stats {
   }
 
   const s: Stats = {
-    now, active7: 0, active30: 0, ever: byInstall.size, newPerWeek: [], versions: {}, channels: {},
+    now, active7: 0, active30: 0, ever: summary.length, newPerWeek: [], versions: {}, channels: {},
     totals: { setlist: 0, songbook: 0, plan: 0, disabled: 0, users: 0, companionKeys: 0, installsWithCompanion: 0 },
     errors: {}, attention: {}, review: {}, unmatchedShare: null, installs: [],
   };
@@ -65,13 +69,14 @@ export function computeStats(reports: StoredReport[], now: number): Stats {
   let matched = 0;
   let unmatched = 0;
 
+  for (const x of summary) {
+    const w = weekStartOf(x.firstSeen);
+    newCounts.set(w, (newCounts.get(w) ?? 0) + 1);
+  }
+
   for (const [installId, list] of byInstall) {
     list.sort((a, b) => a.receivedAt - b.receivedAt);
-    const first = list[0]!;
     const latest = list[list.length - 1]!;
-    const w = weekStartOf(first.receivedAt);
-    newCounts.set(w, (newCounts.get(w) ?? 0) + 1);
-
     if (now - latest.receivedAt > 30 * DAY) continue;
     s.active30++;
     if (now - latest.receivedAt > 7 * DAY) continue;

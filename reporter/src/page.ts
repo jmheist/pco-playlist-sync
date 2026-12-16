@@ -34,7 +34,7 @@ th{font-weight:600;color:#555}
 <div class="cards">
 <div class="card"><b>${esc(s.active7)}</b>Active installs (7 d)</div>
 <div class="card"><b>${esc(s.active30)}</b>Active installs (30 d)</div>
-<div class="card"><b>${esc(s.ever)}</b>Installs ever</div>
+<div class="card"><b>${esc(s.ever)}</b>Installs ever (within 400 days of storage)</div>
 <div class="card"><b>${esc(pct(s.unmatchedShare))}</b>Songs unmatched (7 d)</div>
 </div>
 <h2>New installs per week</h2>

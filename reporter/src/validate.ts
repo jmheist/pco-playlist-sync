@@ -39,7 +39,7 @@ export interface ReportV1 {
   settings: { syncIntervalMinutes: number; skipWords: number; customThemes: number; themeIsDefault: boolean };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION = /^[0-9A-Za-z.+-]+$/;
 const ARCH = /^[0-9A-Za-z_-]{1,20}$/;
 const MAX_COUNT = 1_000_000;

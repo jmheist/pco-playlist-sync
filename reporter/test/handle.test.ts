@@ -24,6 +24,12 @@ describe('POST /v1/report', () => {
     expect((await handle(post(report()), env, store, NOW + 21 * HOUR)).status).toBe(204);
     expect(store.rows).toHaveLength(2);
   });
+  it('lets exactly one of two simultaneous reports from one install through', async () => {
+    const store = new MemoryStore();
+    const results = await Promise.all([handle(post(report()), env, store, NOW), handle(post(report()), env, store, NOW)]);
+    expect(results.map((r) => r.status).sort()).toEqual([204, 429]);
+    expect(store.rows).toHaveLength(1);
+  });
   it('rejects invalid bodies (400)', async () => {
     const store = new MemoryStore();
     expect((await handle(post({ ...report(), extra: 1 }), env, store, NOW)).status).toBe(400);
@@ -41,10 +47,10 @@ describe('POST /v1/report', () => {
   });
   it('never stores the sender IP or country', async () => {
     const store = new MemoryStore();
-    await handle(post(report(), { 'CF-Connecting-IP': '203.0.113.77', 'CF-IPCountry': 'ZZ' }), env, store, NOW);
+    await handle(post(report(), { 'CF-Connecting-IP': '203.0.113.77', 'CF-IPCountry': 'QXQ' }), env, store, NOW);
     const stored = JSON.stringify(store.rows);
     expect(stored).not.toContain('203.0.113.77');
-    expect(stored).not.toContain('ZZ');
+    expect(stored).not.toContain('QXQ');
   });
   it('only accepts POST', async () => {
     const res = await handle(new Request('https://w.test/v1/report'), env, new MemoryStore(), NOW);
@@ -73,6 +79,10 @@ describe('GET /', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(await res.text()).toContain('Active installs');
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 });
 

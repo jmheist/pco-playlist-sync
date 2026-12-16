@@ -49,12 +49,13 @@ async function receive(req: Request, store: Store, now: number): Promise<Respons
   const body = validateReport(json);
   if (!body) return text(400);
 
-  const last = await store.lastReceivedAt(body.installId);
-  if (last !== null && now - last < MIN_GAP_MS) return text(429);
-
   // Only the validated body is stored: never request headers such as the sender's IP or country.
-  await store.add({ receivedAt: now, installId: body.installId, appVersion: body.appVersion, body });
-  return text(204);
+  // The rate-limit check and the insert are one atomic store call.
+  const stored = await store.addIfNoneSince(
+    { receivedAt: now, installId: body.installId, appVersion: body.appVersion, body },
+    now - MIN_GAP_MS,
+  );
+  return text(stored ? 204 : 429);
 }
 
 export async function handle(req: Request, env: { STATS_PASSWORD: string }, store: Store, now: number): Promise<Response> {
@@ -68,9 +69,15 @@ export async function handle(req: Request, env: { STATS_PASSWORD: string }, stor
     if (!(await authorized(req, env.STATS_PASSWORD))) {
       return text(401, 'Authentication required', { 'www-authenticate': 'Basic realm="stats", charset="UTF-8"' });
     }
-    const stats = computeStats(await store.since(0), now);
+    const stats = computeStats(await store.installsSummary(), await store.since(now - 30 * DAY), now);
     return new Response(renderPage(stats), {
-      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'no-referrer',
+      },
     });
   }
   return text(404);

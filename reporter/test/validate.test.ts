@@ -42,6 +42,19 @@ describe('validateReport', () => {
   it('rejects an installId that is not a uuid', () => {
     expect(validateReport(report({ installId: 'not-a-uuid' }))).toBeNull();
   });
+  it('rejects an uppercase installId', () => {
+    expect(validateReport(report({ installId: '3F2B8C1E-5A4D-4E6F-9B7A-1C2D3E4F5A6B' }))).toBeNull();
+  });
+  it('rejects __proto__ and constructor keys, top level and nested', () => {
+    for (const key of ['__proto__', 'constructor']) {
+      const top = JSON.parse(JSON.stringify(report()).replace(/^\{/, `{"${key}":{"x":1},`));
+      expect(validateReport(top), `top ${key}`).toBeNull();
+      const nested = JSON.parse(JSON.stringify(report()).replace('"playlists":{', `"playlists":{"${key}":1,`));
+      expect(validateReport(nested), `nested ${key}`).toBeNull();
+      const errs = JSON.parse(JSON.stringify(report()).replace('"errors":{', `"errors":{"${key}":1,`));
+      expect(validateReport(errs), `errors ${key}`).toBeNull();
+    }
+  });
   it('rejects an errors key outside the kind list', () => {
     const r = clone(); r.errors = { 'my message': 1 };
     expect(validateReport(r)).toBeNull();
