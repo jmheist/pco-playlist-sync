@@ -93,6 +93,7 @@ describe('migration 0003 (plans and skipping)', () => {
     cpSync('migrations', mdir, { recursive: true });
     rmSync(join(mdir, '0003_plans_and_skipping.sql'));
     rmSync(join(mdir, '0004_playlist_description.sql'));
+    rmSync(join(mdir, '0005_sync_item_error_kind.sql'));
     const db = trackDb(openDb(t.dbPath));
     expect(migrate(db, { appVersion: '1.0.0', backupDir: t.backupDir, migrationsDir: mdir }).to).toBe(2);
     db.$client
@@ -115,14 +116,31 @@ describe('migration 0004 (playlist descriptions)', () => {
     const mdir = join(t.dir, 'm3');
     cpSync('migrations', mdir, { recursive: true });
     rmSync(join(mdir, '0004_playlist_description.sql'));
+    rmSync(join(mdir, '0005_sync_item_error_kind.sql'));
     const db = trackDb(openDb(t.dbPath));
     expect(migrate(db, { appVersion: '1.0.0', backupDir: t.backupDir, migrationsDir: mdir }).to).toBe(3);
     db.$client
       .prepare("INSERT INTO mappings (id, type, name, spotify_playlist_id) VALUES ('m1', 'setlist', 'n', 'sp')")
       .run();
-    expect(migrate(db, { appVersion: '1.1.0', backupDir: t.backupDir })).toMatchObject({ from: 3, to: 4 });
+    expect(migrate(db, { appVersion: '1.1.0', backupDir: t.backupDir })).toMatchObject({ from: 3, to: SCHEMA_VERSION });
     expect(metaRow(db).compat_floor).toBe(1);
     expect(db.$client.prepare("SELECT description_template d, description_last_set l FROM mappings WHERE id = 'm1'").get()).toEqual({ d: null, l: null });
+  });
+});
+
+describe('migration 0005 (sync item error kind)', () => {
+  it('adds a nullable error_kind to sync_run_items without raising the compat floor', () => {
+    const t = makeTempDir();
+    const mdir = join(t.dir, 'm4');
+    cpSync('migrations', mdir, { recursive: true });
+    rmSync(join(mdir, '0005_sync_item_error_kind.sql'));
+    const db = trackDb(openDb(t.dbPath));
+    expect(migrate(db, { appVersion: '1.0.0', backupDir: t.backupDir, migrationsDir: mdir }).to).toBe(4);
+    db.$client.prepare("INSERT INTO sync_runs (id, trigger, started_at, status) VALUES ('r1', 'manual', 1, 'ok')").run();
+    db.$client.prepare("INSERT INTO sync_run_items (id, run_id, result) VALUES ('i1', 'r1', 'error')").run();
+    expect(migrate(db, { appVersion: '1.1.0', backupDir: t.backupDir })).toMatchObject({ from: 4, to: 5 });
+    expect(metaRow(db).compat_floor).toBe(1);
+    expect(db.$client.prepare("SELECT error_kind k FROM sync_run_items WHERE id = 'i1'").get()).toEqual({ k: null });
   });
 });
 
