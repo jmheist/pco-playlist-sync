@@ -1,0 +1,12 @@
+name = "pco-playlist-sync-reports"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["0 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pco-playlist-sync-reports"
+# Run `npx wrangler d1 create pco-playlist-sync-reports` and paste the id it prints here.
+database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"

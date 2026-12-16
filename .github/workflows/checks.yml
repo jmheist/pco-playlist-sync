@@ -39,6 +39,23 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  reporter:
+    name: reporter worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reporter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: reporter/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+
   e2e:
     runs-on: ubuntu-latest
     steps:
