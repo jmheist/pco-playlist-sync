@@ -5,7 +5,7 @@ import { Connections } from '../../src/web/pages/Connections';
 import { mockApi, renderWithProviders, reply } from './helpers';
 
 const conns = {
-  pco: { connected: true, orgName: 'Cornerstone Church', needsReconnect: false, versionUnsupported: false, tokenPageUrl: 'https://api.planningcenteronline.com/oauth/applications' },
+  pco: { connected: true, orgName: 'Cornerstone Church', needsReconnect: false, versionUnsupported: false, tokenPageUrl: 'https://api.planningcenteronline.com/oauth/applications', appId: 'pco-app-456' },
   spotify: {
     appConfigured: true,
     connected: true,
@@ -19,11 +19,12 @@ const conns = {
 };
 
 describe('Connections tab', () => {
-  it('shows the org, the client ID and the account, and no secret', async () => {
+  it('shows each app ID the same way, the org, the account, and no secret', async () => {
     mockApi({ 'GET /api/connections': conns });
     renderWithProviders(<Connections />, { route: '/settings?tab=connections' });
     expect(await screen.findByText('Connected to Cornerstone Church.')).toBeInTheDocument();
-    expect(screen.getByText(/client-id-123/)).toBeInTheDocument();
+    expect(screen.getByText('Application ID: pco-app-456')).toBeInTheDocument();
+    expect(screen.getByText('Client ID: client-id-123')).toBeInTheDocument();
     expect(screen.getByText(/Worship Team/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Planning Center' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Spotify' })).toBeInTheDocument();

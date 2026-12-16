@@ -12,7 +12,7 @@ There are three kinds of playlist:
 
 | Kind | What it holds |
 |---|---|
-| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. You can pin it to one future plan. |
+| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. If that plan has no songs yet, the playlist keeps the current songs and the dashboard shows **Waiting for songs** until they're added in Planning Center. You can pin it to one future plan. |
 | **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
 | **Plans** | One or more specific plans (up to 20) of a service type, for example Easter or a series of Nights of Worship. The songs are in date order. It stops syncing after the last plan's last service time and stays on Spotify as a keepsake. |
 
@@ -22,7 +22,7 @@ A setlist or Plans playlist's name can include `{plan-title}` and `{plan-date}` 
 
 Each playlist can also have its own Spotify **Description** (up to 300 characters, optional) on the Add and Edit forms. It accepts the same `{plan-title}` and `{plan-date}` placeholders (not for songbooks). Left empty, the playlist gets the default line "Updated automatically from Planning Center by PCO Playlist Sync.". The app writes your description when it creates the playlist and again whenever the filled-in text changes; it doesn't overwrite an edit you make on Spotify until then. Clearing the box only affects new playlists; the text already on Spotify stays.
 
-Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** (the **Sync and matching** tab) for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
+Setlists and songbooks can skip plans. Skip one plan at a time with **Skip** (and **Un-skip**) on the playlist card's plan list. Or skip every plan whose title contains certain words: on a playlist's **Edit** form ("Skip plans whose title contains") or in **Settings** (the **Sync** tab) for every playlist ("Skip plans in every playlist whose title contains"). A pinned plan always plays. A skipped plan is treated as if it weren't in Planning Center.
 
 ### Checking songs
 
@@ -129,7 +129,7 @@ These are environment variables in the `.env` file next to `compose.yaml`. Most 
 | `PORT` | `8888` | The port **inside** the container. Leave this alone and use `PPS_PORT`. |
 | `DATA_DIR` | `/data` | Where the app keeps its data inside the container. Leave this alone. |
 
-Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**, on the **Sync and matching** tab. The Planning Center and Spotify keys are under **Settings → Connections**.
+Sync interval, match strictness, log retention and the update channel are changed in the app under **Settings**, on the **Sync** tab. The Planning Center and Spotify keys are under **Settings → Connections**.
 
 ### HTTPS
 

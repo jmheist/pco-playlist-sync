@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, friendlyError, type Mapping, type MappingResult } from '../api';
 import { PageHeader } from '../components/PageHeader';
-import { formatDateTime, httpUrl, plural } from '../format';
+import { formatDateTime, httpUrl, plural, SPOTIFY_ID } from '../format';
 import { sourceText, stateText, TYPE_LABELS, waitingPlanName } from '../mappingText';
 
 function resultText(r: MappingResult): string {
@@ -23,7 +23,12 @@ function Attention({ m }: { m: Mapping }) {
   if (m.state !== 'needs_attention' || !m.attentionReason) return null;
   switch (m.attentionReason) {
     case 'waiting_for_songs':
-      return <p className="attention">{waitingFor ? `Waiting for ${waitingFor} songs` : 'Waiting for the next plan’s songs'}</p>;
+      return (
+        <p className="muted small">
+          Keeping the current songs until {waitingFor ? `the songs for ${waitingFor} are` : 'the next plan’s songs are'} added in
+          Planning Center.
+        </p>
+      );
     case 'choose_plan':
       return (
         <p className="attention">
@@ -113,6 +118,16 @@ function MappingCard({ m }: { m: Mapping }) {
         >
           {refresh.isPending ? 'Refreshing…' : 'Refresh'}
         </button>
+        {SPOTIFY_ID.test(m.spotifyPlaylistId) && (
+          <a
+            className="button secondary"
+            href={`https://open.spotify.com/playlist/${m.spotifyPlaylistId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Spotify<span className="visually-hidden">: {m.name}</span>
+          </a>
+        )}
       </div>
     </article>
   );

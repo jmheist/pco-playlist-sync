@@ -73,6 +73,7 @@ describe('setup flow', () => {
         needsReconnect: false,
         versionUnsupported: false,
         tokenPageUrl: PCO_TOKEN_PAGE_URL,
+        appId: 'app-id',
       },
       spotify: {
         appConfigured: true,
@@ -86,6 +87,9 @@ describe('setup flow', () => {
       },
     });
     expect(conns.json().spotify).not.toHaveProperty('product');
+    // Only the IDs: neither secret is ever sent.
+    expect(conns.body).not.toContain('pco-secret');
+    expect(conns.body).not.toContain('client-secret');
 
     const done = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie } });
     expect(done.statusCode).toBe(200);

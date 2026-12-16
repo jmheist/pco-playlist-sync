@@ -31,6 +31,7 @@ function base(extra: Record<string, unknown> = {}) {
 }
 
 const card = async (name: string) => (await screen.findByRole('heading', { level: 2, name })).closest('article')!;
+const choosyCardLabel = () => screen.getByRole('heading', { level: 2, name: 'Choosy' }).closest('article')!;
 
 describe('Dashboard', () => {
   it('shows a card per mapping with type, source, state, last sync and track count', async () => {
@@ -46,6 +47,21 @@ describe('Dashboard', () => {
     const d = await card('Learning');
     expect(within(d).getByText('31 tracks')).toBeInTheDocument();
     expect(within(d).getByText('Never')).toBeInTheDocument();
+  });
+
+  it('links each card to its playlist on Spotify, in a new tab', async () => {
+    base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: '37i9dQZF1DXcBWIGoYBM5M' })] });
+    renderWithProviders(<Dashboard />);
+    const link = within(await card('Sunday Morning – Setlist')).getByRole('link', { name: 'Open in Spotify: Sunday Morning – Setlist' });
+    expect(link).toHaveAttribute('href', 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('leaves the link out for a playlist id that is not a Spotify id', async () => {
+    base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: 'javascript:alert(1)' })] });
+    renderWithProviders(<Dashboard />);
+    expect(within(await card('Sunday Morning – Setlist')).queryByRole('link', { name: /Open in Spotify/ })).toBeNull();
   });
 
   it('refreshes one mapping and all of them', async () => {
@@ -85,7 +101,12 @@ describe('Dashboard', () => {
       'POST /api/mappings/x/recreate-playlist': { mapping: mapping({ id: 'x', name: 'Gone' }), sync: null },
     });
     renderWithProviders(<Dashboard />);
-    expect(await within(await card('Waiting one')).findByText('Waiting for Christmas Eve songs')).toBeInTheDocument();
+    const waiting = await card('Waiting one');
+    // Normal between services, not a problem: a calm status, and the playlist keeps its songs.
+    expect(within(waiting).getByText('Waiting for songs')).toHaveClass('tag-muted');
+    expect(within(waiting).queryByText('Needs attention')).toBeNull();
+    expect(within(waiting).getByText('Keeping the current songs until the songs for Christmas Eve are added in Planning Center.')).toBeInTheDocument();
+    expect(within(choosyCardLabel()).getByText('Needs attention')).toBeInTheDocument();
     // Rendered as given: the browser doesn't work out plans itself.
     expect(calls.some((c) => c.path.includes('/plans'))).toBe(false);
     const choosy = await card('Choosy');

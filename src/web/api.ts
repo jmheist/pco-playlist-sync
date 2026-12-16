@@ -19,7 +19,15 @@ export interface SetupStatus {
   setupComplete: boolean;
 }
 export interface Connections {
-  pco: { connected: boolean; orgName: string | null; needsReconnect: boolean; versionUnsupported: boolean; tokenPageUrl: string };
+  pco: {
+    connected: boolean;
+    orgName: string | null;
+    needsReconnect: boolean;
+    versionUnsupported: boolean;
+    tokenPageUrl: string;
+    /** The saved personal access token's application ID (never the secret). Older servers leave it out. */
+    appId?: string | null;
+  };
   spotify: {
     appConfigured: boolean;
     connected: boolean;
