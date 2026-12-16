@@ -21,7 +21,7 @@ PCO Playlist Sync reads your plans from Planning Center with a **Personal Access
 
 ## Replacing the token
 
-You can enter a new token at any time on the **Planning Center** step of Setup, for example if the old one was deleted or you want it under a different account. If Planning Center rejects the saved token, the dashboard shows a banner with **Reconnect Planning Center** that takes you there.
+You can enter a new token at any time on the **Planning Center** step of Setup, for example if the old one was deleted or you want it under a different account. If Planning Center rejects the saved token, the Playlists page shows a banner with **Reconnect Planning Center** that takes you there.
 
 Replacing the token is safe:
 
@@ -33,7 +33,7 @@ To stop the app from reading Planning Center, delete the token in Planning Cente
 
 ## If Planning Center retires the API version
 
-Planning Center keeps old API versions working for years, but it can retire one. If it retires the version this release uses, syncing pauses and the dashboard says so. **The fix is to update the app**, not to make a new token: newer releases move to a newer version. Your playlists are left exactly as they were while syncing is paused, and syncing carries on by itself after the update. See [Upgrade](upgrade-rollback.md#upgrade).
+Planning Center keeps old API versions working for years, but it can retire one. If it retires the version this release uses, syncing pauses and the Playlists page says so. **The fix is to update the app**, not to make a new token: newer releases move to a newer version. Your playlists are left exactly as they were while syncing is paused, and syncing carries on by itself after the update. See [Upgrade](upgrade-rollback.md#upgrade).
 
 ## What the app reads
 

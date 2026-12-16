@@ -10,7 +10,7 @@ const me = { id: 'u1', email: 'lead@example.org', role: 'owner' };
 
 function Loc() {
   const l = useLocation();
-  return <output data-testid="loc">{l.pathname + l.search}</output>;
+  return <output data-testid="loc">{l.pathname + l.search + l.hash}</output>;
 }
 
 describe('App shell', () => {
@@ -33,17 +33,19 @@ describe('App shell', () => {
     await waitFor(() => expect(link).toHaveTextContent('3'));
   });
 
-  it('has no Logs or Users in the menu: both are tabs of Settings', async () => {
+  it('has Playlists, Needs review and Settings in the menu (Logs and Users are tabs of Settings)', async () => {
     mockApi({ 'GET /api/setup/status': done, 'GET /api/auth/me': me, 'GET /api/review/count': { count: 0 } });
     renderWithProviders(<App />, { route: '/' });
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Dashboard', 'Needs review', 'Playlists', 'Settings']);
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Playlists', 'Needs review', 'Settings']);
   });
 
   it.each([
     ['/logs', '/settings?tab=logs'],
     ['/logs?tab=audit', '/settings?tab=logs&log=audit'],
     ['/users', '/settings?tab=people'],
+    ['/playlists', '/'],
+    ['/playlists#mapping-m1', '/#mapping-m1'],
   ])('sends the old address %s to %s', async (from, to) => {
     mockApi({ 'GET /api/setup/status': done, 'GET /api/auth/me': me, 'GET /api/review/count': { count: 0 } });
     renderWithProviders(
@@ -53,8 +55,7 @@ describe('App shell', () => {
       </>,
       { route: from },
     );
-    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent(to));
-    expect(screen.getByTestId('loc').textContent).toBe(to);
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe(to));
   });
 
   it('signs in and goes to the page asked for', async () => {
@@ -102,7 +103,7 @@ describe('App shell', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'long enough pw');
     await userEvent.type(screen.getByLabelText('Confirm password'), 'long enough pw');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Playlists' })).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ email: 'new@example.org', password: 'long enough pw' });
   });
 

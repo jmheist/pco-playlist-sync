@@ -5,9 +5,8 @@ import { api } from '../api';
 export const REVIEW_POLL_MS = 60_000;
 
 const LINKS = [
-  { to: '/', label: 'Dashboard', end: true },
+  { to: '/', label: 'Playlists', end: true },
   { to: '/review', label: 'Needs review' },
-  { to: '/playlists', label: 'Playlists' },
   { to: '/settings', label: 'Settings' },
 ];
 

@@ -2,7 +2,7 @@
 
 PCO Playlist Sync keeps Spotify playlists up to date from your Planning Center Services plans. Build the plan in Planning Center, and the playlist your team listens to follows along. You run it yourself, on a Mac or on a small server, with Docker.
 
-![The dashboard shows each playlist, when it last synced, and how many songs need a look.](docs/images/dashboard.png)
+![The Playlists page shows each playlist, when it last synced, and how many songs need a look.](docs/images/playlists.png)
 
 ## What it does
 
@@ -12,7 +12,7 @@ There are three kinds of playlist:
 
 | Kind | What it holds |
 |---|---|
-| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. If that plan has no songs yet, the playlist plays the songs of the most recent past plan (from the last 90 days, skipped plans left out) and the dashboard shows **Waiting for songs** until they're added in Planning Center. You can pin it to one future plan. |
+| **Setlist** | The songs of the current plan of a service type, in plan order. It switches to next week's plan after the last service time of the current plan ends. If that plan has no songs yet, the playlist plays the songs of the most recent past plan (from the last 90 days, skipped plans left out) and its card shows **Waiting for songs** until they're added in Planning Center. You can pin it to one future plan. |
 | **Songbook** | Every song used in the plans from the last 8 weeks through the next 4 weeks (you can change both). Each song appears once. A song drops off when no plan in that window uses it. |
 | **Plans** | One or more specific plans (up to 20) of a service type, for example Easter or a series of Nights of Worship. The songs are in date order. It stops syncing after the last plan's last service time and stays on Spotify as a keepsake. |
 
@@ -47,7 +47,7 @@ To keep Spotify's request limits calm, a sync reuses the tracks it already knows
 
 | | |
 |---|---|
-| ![Review screen: pick the right Spotify version of a song.](docs/images/review.png) | ![Playlists page: add, edit and pin playlists.](docs/images/playlists.png) |
+| ![Review screen: pick the right Spotify version of a song.](docs/images/review.png) | ![Settings, Appearance: pick a theme.](docs/images/appearance.png) |
 | ![Setup: connect Planning Center.](docs/images/setup-pco.png) | ![Setup: Spotify sign-in by paste-back.](docs/images/setup-spotify-paste-back.png) |
 
 The screenshots use made-up demo data.

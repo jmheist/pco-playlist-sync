@@ -1,6 +1,6 @@
 import { E2E, expect, expectNothingUnsafe, expectPlaylistTracks, mockState, OWNER, signInOnSpotify, test } from './fixtures.js';
 
-test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, dashboard', async ({ page }) => {
+test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, Playlists page', async ({ page }) => {
   // A fresh install sends everyone to the wizard.
   await page.goto('/');
   await expect(page).toHaveURL(/\/setup$/);
@@ -43,10 +43,10 @@ test('setup wizard: owner, Planning Center, Spotify paste-back, first setlist, d
 
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page.getByRole('heading', { name: 'Setup is complete' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to the dashboard' }).click();
+  await page.getByRole('link', { name: 'Go to your playlists' }).click();
 
-  // Dashboard: the playlist is up to date, and the ambiguous and explicit-only songs are flagged.
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  // Playlists page: the playlist is up to date, and the ambiguous and explicit-only songs are flagged.
+  await expect(page.getByRole('heading', { level: 1, name: 'Playlists' })).toBeVisible();
   const card = page.getByRole('article', { name: E2E.setlistName });
   await expect(card).toBeVisible();
   await expect(card.getByText('Up to date')).toBeVisible();

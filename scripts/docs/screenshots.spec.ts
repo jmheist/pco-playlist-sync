@@ -40,14 +40,10 @@ test('capture documentation screenshots', async ({ page }) => {
   await page.getByRole('button', { name: 'Save playlist' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Saved “${E2E.setlistName}”` })).toBeVisible();
   await page.getByRole('button', { name: 'Finish setup' }).click();
-  await page.getByRole('link', { name: 'Go to the dashboard' }).click();
+  await page.getByRole('link', { name: 'Go to your playlists' }).click();
 
   await expect(page.getByRole('article', { name: E2E.setlistName }).getByText('Up to date')).toBeVisible();
-  await shot('dashboard');
-
-  await page.goto('/playlists');
-  await expect(page.getByRole('heading', { name: 'Playlists' }).first()).toBeVisible();
-  await shot('playlists', true);
+  await shot('playlists');
 
   await page.goto('/review');
   await expect(page.getByRole('article').filter({ hasText: E2E.songs.ambiguous })).toBeVisible();
