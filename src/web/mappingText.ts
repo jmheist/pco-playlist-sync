@@ -19,6 +19,8 @@ export function sourceText(m: Mapping): string {
 export function stateText(m: Mapping): { label: string; tone: 'ok' | 'warn' | 'muted' } {
   if (m.state === 'frozen') return { label: 'Finished', tone: 'muted' };
   if (!m.enabled) return { label: 'Paused', tone: 'muted' };
+  // Waiting for the next plan's songs is normal between services: the playlist keeps its songs, nothing to fix.
+  if (m.state === 'needs_attention' && m.attentionReason === 'waiting_for_songs') return { label: 'Waiting for songs', tone: 'muted' };
   if (m.state === 'needs_attention') return { label: 'Needs attention', tone: 'warn' };
   return { label: 'Up to date', tone: 'ok' };
 }

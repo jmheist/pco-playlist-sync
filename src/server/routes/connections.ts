@@ -75,6 +75,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: RouteCtx): v
       /** Planning Center retired the API version this release uses: update the app (no new credentials needed). */
       versionUnsupported: false,
       tokenPageUrl: PCO_TOKEN_PAGE_URL,
+      // The application ID names the token, like a username; the secret never leaves the server.
+      appId: secrets.get('pco.appId'),
     };
     // Stored but undecryptable (secret.key changed or lost): ask for the credentials again.
     if (!pco.connected && (secrets.has('pco.appId') || secrets.has('pco.secret'))) pco.needsReconnect = true;

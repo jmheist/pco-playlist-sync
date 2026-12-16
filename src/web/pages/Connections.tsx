@@ -45,6 +45,7 @@ export function Connections() {
     <>
       <section className="settings-group">
         <h2>Planning Center</h2>
+        {pco.appId && <p>Application ID: {pco.appId}</p>}
         {pcoSaved ? (
           <p className="ok" role="status">
             {pcoSaved}
@@ -103,7 +104,7 @@ export function Connections() {
             {spotifyErrorMessage(spotifyError)}
           </p>
         )}
-        {spotify.clientId && <p>App client ID: {spotify.clientId}</p>}
+        {spotify.clientId && <p>Client ID: {spotify.clientId}</p>}
         {spotify.needsReconnect ? (
           <p className="warn">The Spotify sign-in has stopped working. Sign in again.</p>
         ) : spotify.connected ? (
