@@ -74,7 +74,8 @@ curl -s -H "X-API-Key: $KEY" "$PPS/api/status"
 - `type` is one of `setlist`, `songbook` or `plan`.
 - `state` is one of `ok`, `needs_attention` or `frozen`.
 - `attentionReason` is set when `state` is `needs_attention`. It is one of `choose_plan`, `no_upcoming`,
-  `waiting_for_songs`, `playlist_missing`, `connection_broken` or `sync_error`.
+  `playlist_missing`, `connection_broken` or `sync_error`. It can also be `waiting_for_songs` with `state` = `ok`:
+  a setlist whose next plan has no songs yet plays the last plan's songs meanwhile, so nothing needs doing.
 - `trackCount` is the number of tracks in the playlist after its last successful sync. It is `null` until the
   mapping has synced once. `/api/status` and `/api/playlists` read only the app's database. They never call
   Spotify or Planning Center, so polling them is cheap.
