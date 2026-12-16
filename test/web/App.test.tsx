@@ -43,7 +43,7 @@ describe('App shell', () => {
   it.each([
     ['/logs', '/settings?tab=logs'],
     ['/logs?tab=audit', '/settings?tab=logs&log=audit'],
-    ['/users', '/settings?tab=users'],
+    ['/users', '/settings?tab=people'],
   ])('sends the old address %s to %s', async (from, to) => {
     mockApi({ 'GET /api/setup/status': done, 'GET /api/auth/me': me, 'GET /api/review/count': { count: 0 } });
     renderWithProviders(

@@ -84,7 +84,7 @@ From the command line. This always works, even if nobody can sign in:
    docker compose up -d
    ```
 
-   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check the **Users** and **API keys** tabs in **Settings** afterwards and revoke anything that should stay gone.
+   The restore first saves the current database as a safety copy in `data/backups` (a file with `-pre-restore` in its name) and prints its name. If something goes wrong you can restore that file the same way. The copy of the `data` folder you just made is still the most complete fallback. The rest of the output may include warnings. Read them. In particular, users, sessions and API keys that were removed after that backup was taken come back, so check **People** (the user list) and **Connections** (API keys) in **Settings** afterwards and revoke anything that should stay gone.
 
 3. Make sure `PPS_VERSION` in `.env` names a version that works with the restored database (normally the one you ran when the backup was taken).
 
@@ -96,7 +96,7 @@ If the owner can still sign in while the newer version runs, the **Backups and v
 docker exec pco-playlist-sync pps reset-owner
 ```
 
-It prints a temporary password for the owner and signs that account out everywhere. Sign in with it, then change it right away in **Settings**, then the **Password** tab (enter the temporary password as the current one). Changing it signs the account out on every other device.
+It prints a temporary password for the owner and signs that account out everywhere. Sign in with it, then change it right away in **Settings**, then the **People** tab, under **Change your password** (enter the temporary password as the current one). Changing it signs the account out on every other device.
 
 ### The commands
 

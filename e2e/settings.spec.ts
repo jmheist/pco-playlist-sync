@@ -6,17 +6,21 @@ test('settings: one section at a time, and the address remembers the tab', async
   const page = await context.newPage();
 
   await page.goto('/settings');
-  await expect(page.getByRole('tab', { name: 'Sync and matching', selected: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Sync', selected: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sync and matching' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'API keys' })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'API keys' }).click();
-  await expect(page).toHaveURL(/\/settings\?tab=keys$/);
+  await page.getByRole('tab', { name: 'Connections' }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=connections$/);
   await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sync and matching' })).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole('tab', { name: 'API keys', selected: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Connections', selected: true })).toBeVisible();
+
+  // The old address of the API keys tab opens Connections, where they are now.
+  await page.goto('/settings?tab=keys');
+  await expect(page).toHaveURL(/\/settings\?tab=connections$/);
 
   await page.goto('/settings?tab=connections');
   await expect(page.getByRole('tab', { name: 'Connections', selected: true })).toBeVisible();

@@ -134,7 +134,7 @@ export function App() {
           <Route path="review" element={<Review />} />
           <Route path="playlists" element={<Playlists />} />
           <Route path="logs" element={<OldLogsAddress />} />
-          <Route path="users" element={<Navigate to="/settings?tab=users" replace />} />
+          <Route path="users" element={<Navigate to="/settings?tab=people" replace />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/appearance" element={<Navigate to="/settings?tab=appearance" replace />} />
           <Route path="*" element={<NotFound />} />
