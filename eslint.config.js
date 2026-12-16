@@ -20,6 +20,7 @@ export default tseslint.config(
       'src/server/spotify/**',
       'src/server/matching/videoTitles.ts',
       'src/server/updates/check.ts',
+      'src/server/reporting/send.ts',
       'src/web/**', // browser code only calls our own API
     ],
     rules: {
