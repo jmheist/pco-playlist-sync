@@ -486,10 +486,6 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
           <dd>{sourceText(m)}</dd>
         </div>
         <div>
-          <dt>Visibility</dt>
-          <dd>{m.public ? 'Public' : 'Private'}</dd>
-        </div>
-        <div>
           <dt>Last sync</dt>
           <dd>{formatDateTime(m.lastSyncedAt)}</dd>
         </div>
