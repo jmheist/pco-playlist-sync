@@ -39,9 +39,9 @@ export function registerReportingRoutes(app: FastifyInstance, ctx: RouteCtx): vo
     const body = patchSchema.parse(req.body);
     if (ctx.config.reportingForcedOff) throw new ApiError(409, 'reporting_forced_off', 'Usage reporting is turned off for this install');
     if (body.enabled !== undefined && body.enabled !== settings.get('reportingEnabled')) settings.set('reportingEnabled', body.enabled, req.actor!);
-    if (body.noticeSeen !== undefined && body.noticeSeen !== settings.get('reportingNoticeSeen')) {
-      settings.set('reportingNoticeSeen', body.noticeSeen, req.actor!);
-    }
+    // Choosing on/off in Settings counts as having been told.
+    const seen = body.noticeSeen ?? (body.enabled !== undefined ? true : undefined);
+    if (seen !== undefined && seen !== settings.get('reportingNoticeSeen')) settings.set('reportingNoticeSeen', seen, req.actor!);
     return view();
   });
 

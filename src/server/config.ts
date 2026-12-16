@@ -45,7 +45,7 @@ function parseReportingOn(v: string | undefined): boolean {
   if (v === undefined || v === '') return true;
   if (/^(1|true|yes|on)$/i.test(v)) return true;
   if (/^(0|false|no|off)$/i.test(v)) return false;
-  throw new Error(`Invalid REPORTING: ${v} (use off or on)`);
+  throw new Error(`Invalid REPORTING: ${v} (use off to turn it off, or leave it empty)`);
 }
 
 function parseUrl(name: string, v: string | undefined, def: string): string {

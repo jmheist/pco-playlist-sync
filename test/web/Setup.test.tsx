@@ -290,10 +290,36 @@ describe('Setup: usage reporting choice', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({ reportingEnabled: false }));
   });
 
-  it('is hidden when forced off', async () => {
-    mockApi(routes(true));
+  it('is hidden when forced off, and Finish sends no body', async () => {
+    const calls = mockApi(routes(true));
     renderWithProviders(<Setup />, { route: '/setup' });
-    await screen.findByRole('button', { name: 'Finish setup' });
-    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /anonymous usage counts/ })).not.toBeInTheDocument());
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/reporting')).toBe(true));
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(screen.queryByRole('checkbox', { name: /anonymous usage counts/ })).not.toBeInTheDocument();
+    await userEvent.click(finish);
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(true));
+    expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({}); // the client sends {} for no choice
+  });
+
+  it('Finish waits for the reporting answer, and sends no body if it failed', async () => {
+    const calls = mockApi({ ...routes(), 'GET /api/reporting': (() => ({ __status: 500, body: { code: 'x', error: 'x' } })) as never });
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await waitFor(() => expect(finish).toBeEnabled());
+    await userEvent.click(finish);
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(true));
+    expect(calls.find((c) => c.path === '/api/setup/complete')?.body).toEqual({}); // the client sends {} for no choice
+  });
+
+  it('Finish stays disabled while the reporting answer is pending', async () => {
+    const calls = mockApi(routes());
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => (String(input).startsWith('/api/reporting') ? new Promise(() => {}) : inner(input, init)));
+    renderWithProviders(<Setup />, { route: '/setup' });
+    const finish = await screen.findByRole('button', { name: 'Finish setup' });
+    await userEvent.click(finish);
+    expect(finish).toBeDisabled();
+    expect(calls.some((c) => c.path === '/api/setup/complete')).toBe(false);
   });
 });

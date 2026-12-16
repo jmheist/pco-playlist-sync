@@ -43,6 +43,18 @@ describe('reporting API', () => {
     expect(off.json().enabled).toBe(false);
   });
 
+  it('PATCH enabled true or false also marks the notice seen', async () => {
+    for (const enabled of [true, false]) {
+      const { app, services } = await buildRouteTestApp();
+      const cookie = await setupOwner(app);
+      expect(services.settings.get('reportingNoticeSeen')).toBe(false);
+      const res = await app.inject({ method: 'PATCH', url: '/api/reporting', headers: { cookie }, payload: { enabled } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ enabled, noticeSeen: true });
+      expect(services.settings.get('reportingNoticeSeen')).toBe(true);
+    }
+  });
+
   it('PATCH rejects an empty body and unknown keys with 400', async () => {
     const { app } = await buildRouteTestApp();
     const cookie = await setupOwner(app);

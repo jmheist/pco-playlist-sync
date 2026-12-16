@@ -65,16 +65,16 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: RouteCtx): void {
 
   // Not in the original plan: the wizard's last step marks setup done (it can map as many playlists as it likes first).
   app.post('/api/setup/complete', { preHandler: ctx.guards.requireUser }, async (req) => {
-    // No body (older callers) means reporting on.
     const body = completeBody.parse(req.body ?? {});
     if (!ctx.services.pcoConnected() || !spotifyConnected()) {
       throw new ApiError(409, 'setup_incomplete', 'Connect Planning Center and Spotify first');
     }
-    // First completion only: the wizard shows the notice, so choosing here counts as seeing it. A later call must
-    // never flip an earlier opt-out back on. Not when reporting is forced off.
+    // First completion only, and only when the body carries a choice (the wizard sends one only after showing the
+    // notice). No body leaves both untouched so the Playlists banner covers it. A later call must never flip an
+    // earlier opt-out back on. Not when reporting is forced off.
     if (!settings.get('setupComplete')) {
-      if (!ctx.config.reportingForcedOff) {
-        settings.set('reportingEnabled', body.reportingEnabled ?? true, req.actor!);
+      if (!ctx.config.reportingForcedOff && body.reportingEnabled !== undefined) {
+        settings.set('reportingEnabled', body.reportingEnabled, req.actor!);
         settings.set('reportingNoticeSeen', true, req.actor!);
       }
       settings.set('setupComplete', true, req.actor!);

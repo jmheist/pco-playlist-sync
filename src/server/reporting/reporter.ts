@@ -94,7 +94,11 @@ export function startReporter(o: ReporterOptions): { stop(): void; runNow(): Pro
         targetType: 'reporting',
       });
     } catch (e) {
-      log.debug('Usage report not sent', { error: e instanceof Error ? e.name : 'unknown' });
+      try {
+        log.debug('Usage report not sent', { error: e instanceof Error ? e.name : 'unknown' });
+      } catch {
+        // Logging must never make a send attempt reject.
+      }
     }
   };
 
@@ -102,9 +106,11 @@ export function startReporter(o: ReporterOptions): { stop(): void; runNow(): Pro
   let stopped = false;
   const schedule = (base: number) => {
     timer = setTimeout(() => {
-      void runNow().finally(() => {
-        if (!stopped) schedule(INTERVAL_MS);
-      });
+      void runNow()
+        .catch(() => {})
+        .finally(() => {
+          if (!stopped) schedule(INTERVAL_MS);
+        });
     }, base + random() * JITTER_MS);
     timer.unref();
   };

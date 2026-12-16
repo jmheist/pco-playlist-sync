@@ -369,7 +369,7 @@ function PlaylistsStep({ onDone }: { onDone: () => void }) {
           </p>
         )}
         {finish.isError && <ErrorText error={finish.error} />}
-        <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
+        <button type="button" className={count > 0 ? 'primary' : 'secondary'} onClick={() => finish.mutate(undefined)} disabled={finish.isPending || reporting.isPending}>
           {finish.isPending ? 'Finishing…' : 'Finish setup'}
         </button>
       </div>

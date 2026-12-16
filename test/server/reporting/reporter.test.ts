@@ -92,6 +92,18 @@ describe('startReporter.runNow', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('runNow never rejects, even when the logger throws', async () => {
+    const { db, dir, settings, config } = setup();
+    const debug = vi.fn(() => {
+      throw new Error('logger down');
+    });
+    const fetchImpl = vi.fn(() => Promise.reject(new Error('boom')));
+    const r = startReporter({ db, settings, config, version: '1', dataDir: dir, now: () => NOW, random: () => 0, fetchImpl, runtime: 'node', log: { debug } });
+    await expect(r.runNow()).resolves.toBeUndefined();
+    r.stop();
+    expect(debug).toHaveBeenCalled();
+  });
+
   it.each([
     ['rejects', () => Promise.reject(new Error('boom'))],
     ['returns 400', async () => new Response('no', { status: 400 })],

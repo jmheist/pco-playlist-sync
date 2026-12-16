@@ -96,8 +96,21 @@ describe('setup flow', () => {
     expect(await status()).toEqual({ needsOwner: false, pcoConnected: true, spotifyConnected: true, setupComplete: true });
   });
 
-  it('setup complete records the reporting choice (no body means on) and marks the notice seen', async () => {
-    for (const [payload, enabled] of [[undefined, true], [{ reportingEnabled: false }, false]] as const) {
+  it('setup complete with no body leaves reportingEnabled and reportingNoticeSeen untouched', async () => {
+    const { app, services } = await buildRouteTestApp();
+    const cookie = await setupOwner(app);
+    await connectPco(app, cookie);
+    await connectSpotify(app, cookie);
+    const before = services.settings.get('reportingEnabled');
+    const res = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(services.settings.get('setupComplete')).toBe(true);
+    expect(services.settings.get('reportingNoticeSeen')).toBe(false);
+    expect(services.settings.get('reportingEnabled')).toBe(before);
+  });
+
+  it('setup complete records the reporting choice and marks the notice seen', async () => {
+    for (const [payload, enabled] of [[{ reportingEnabled: true }, true], [{ reportingEnabled: false }, false]] as const) {
       const { app, services } = await buildRouteTestApp();
       const cookie = await setupOwner(app);
       await connectPco(app, cookie);

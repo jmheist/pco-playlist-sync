@@ -13,10 +13,13 @@ export function errorKind(e: unknown): ErrorKind {
   if (e instanceof Error && e.name === 'PcoNotConnectedError') return 'pco_auth';
   if (e instanceof PcoRateLimitError) return 'pco_rate_limit';
   if (e instanceof PcoVersionUnsupportedError) return 'pco_version';
-  if (e instanceof PcoHttpError) return e.status >= 500 ? 'pco_unavailable' : 'other';
+  if (e instanceof PcoHttpError) return e.status === 0 ? 'network' : e.status >= 500 ? 'pco_unavailable' : 'other';
   if (e instanceof SpotifyAuthBrokenError) return 'spotify_auth';
   if (e instanceof SpotifyAccountMismatchError) return 'spotify_account_mismatch';
-  if (e instanceof SpotifyUnavailableError) return 'spotify_unavailable';
+  if (e instanceof SpotifyUnavailableError) {
+    if (e.retryAfterMs !== undefined) return 'spotify_rate_limit';
+    return e.cause !== undefined ? 'network' : 'spotify_unavailable';
+  }
   if (e instanceof SpotifyApiError) {
     if (e.status === 429) return 'spotify_rate_limit';
     return e.status >= 500 ? 'spotify_unavailable' : 'other';
