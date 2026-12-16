@@ -19,7 +19,7 @@ test('users: owner invites, the admin accepts in a new browser and sees no owner
   await admin.getByLabel('Password', { exact: true }).fill(ADMIN.password);
   await admin.getByLabel('Confirm password').fill(ADMIN.password);
   await admin.getByRole('button', { name: 'Create account' }).click();
-  await expect(admin.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(admin.getByRole('heading', { level: 1, name: 'Playlists' })).toBeVisible();
 
   await admin.goto('/settings?tab=people');
   await expect(admin.getByRole('cell', { name: `${ADMIN.email} (you)` })).toBeVisible();

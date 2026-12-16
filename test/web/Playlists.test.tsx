@@ -269,6 +269,7 @@ describe('Playlists', () => {
     const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: 'More for Christmas' }));
     await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
     const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
     const group = await within(panel).findByRole('group', { name: 'Plans' });
@@ -300,6 +301,7 @@ describe('Playlists', () => {
     const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Christmas');
+    await userEvent.click(within(c).getByRole('button', { name: 'More for Christmas' }));
     await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Christmas' }));
     const panel = screen.getByRole('region', { name: 'Duplicate “Christmas”' });
     const group = await within(panel).findByRole('group', { name: 'Plans' });
@@ -313,6 +315,7 @@ describe('Playlists', () => {
     const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2', name: 'Sunday Morning – Songbook (copy)' }))) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Sunday Morning – Songbook');
+    await userEvent.click(within(c).getByRole('button', { name: 'More for Sunday Morning – Songbook' }));
     await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
     const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
     expect(within(panel).getByText(/isn’t touched/)).toBeInTheDocument();
@@ -339,6 +342,7 @@ describe('Playlists', () => {
     const calls = base({ 'GET /api/mappings': [m], 'POST /api/mappings': reply(201, result(mapping({ id: 'm2' }))) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card('Sunday Morning – Songbook');
+    await userEvent.click(within(c).getByRole('button', { name: 'More for Sunday Morning – Songbook' }));
     await userEvent.click(within(c).getByRole('button', { name: 'Duplicate Sunday Morning – Songbook' }));
     const panel = screen.getByRole('region', { name: 'Duplicate “Sunday Morning – Songbook”' });
     expect(within(panel).getByLabelText('Description')).toHaveValue('All the songs');
@@ -435,6 +439,9 @@ describe('Playlists', () => {
     const calls = base({ 'DELETE /api/mappings/m1': reply(204, undefined) });
     renderWithProviders(<Playlists />, { route: '/playlists' });
     const c = await card();
+    expect(within(c).queryByRole('button', { name: /^Delete/ })).toBeNull(); // behind More
+    await userEvent.click(within(c).getByRole('button', { name: /^More for/ }));
+    expect(within(c).getByRole('button', { name: /^More for/ })).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(within(c).getByRole('button', { name: /^Delete/ }));
     expect(calls.some((x) => x.method === 'DELETE')).toBe(false);
     await userEvent.click(within(c).getByRole('button', { name: 'Yes, delete' }));

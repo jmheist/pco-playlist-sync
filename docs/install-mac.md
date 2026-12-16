@@ -65,7 +65,7 @@ Your browser shows a page called **Set up**, with steps down the side. Go throug
 3. **Spotify app** and **Spotify sign-in**: follow [Set up Spotify](setup-spotify.md).
 4. **Playlists**: build your first playlist, then choose **Finish setup**.
 
-When it is done, you will see "Setup is complete". Choose **Go to the dashboard**.
+When it is done, you will see "Setup is complete". Choose **Go to your playlists**.
 
 ### 6. Keep it running
 

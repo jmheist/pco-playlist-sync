@@ -17,6 +17,7 @@ import { PlaylistPicker, pickerReady, toPlaylistChoice, type PickerValue } from 
 import type { SkipInput } from '../../shared/planSkip';
 import { formatDateTime, planRefLabel, planRefTime, plural, SPOTIFY_ID, upcomingPlans } from '../format';
 import { sourceText, stateText, TYPE_LABELS } from '../mappingText';
+import { Attention, Banners, resultText } from '../components/PlaylistStatus';
 import type { FocusState } from './Review';
 
 const SOURCES: Record<MatchSource, string> = { manual: 'Chosen by hand', pco_link: 'Planning Center link', auto: 'Automatic' };
@@ -450,11 +451,22 @@ function PlanSummary({ m, globalWords }: { m: Mapping; globalWords: string[] | u
 }
 
 function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping) => void }) {
+  const qc = useQueryClient();
   const [view, setView] = useState<'none' | 'edit' | 'songs'>('none');
+  const [more, setMore] = useState(false);
   const del = useMappingMutation(() => api.deleteMapping(m.id));
+  const refresh = useMutation({
+    mutationFn: () => api.syncMapping(m.id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['mappings'] });
+      void qc.invalidateQueries({ queryKey: ['mapping-songs'] });
+      void qc.invalidateQueries({ queryKey: ['review-count'] });
+    },
+  });
   const state = stateText(m);
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: m.type !== 'plan' });
   const toggle = (v: 'edit' | 'songs') => setView(view === v ? 'none' : v);
+  const moreId = `more-${m.id}`;
   return (
     <article className={view === 'none' ? 'card' : 'card card-open'} id={`mapping-${m.id}`} aria-labelledby={`pl-${m.id}`}>
       <header className="card-head">
@@ -486,44 +498,104 @@ function MappingPanel({ m, onDuplicate }: { m: Mapping; onDuplicate: (m: Mapping
           <dd>{m.trackCount === null ? 'Not synced yet' : plural(m.trackCount, 'track')}</dd>
         </div>
       </dl>
+      <Attention m={m} />
       <PlanSummary m={m} globalWords={settings.data?.skipWords} />
       {m.state === 'frozen' && (
         <p className="muted small">This plan is over, so the playlist no longer changes. It stays on Spotify; delete the mapping when you no longer need it.</p>
       )}
       {m.attentionReason === 'choose_plan' && <ChoosePlan m={m} />}
+      {refresh.data && (
+        <p className={refresh.data.result === 'error' ? 'error small' : 'muted small'} role="status">
+          {resultText(refresh.data)}
+        </p>
+      )}
+      {refresh.isError && (
+        <p className="error" role="alert">
+          {friendlyError(refresh.error)}
+        </p>
+      )}
       {del.isError && (
         <p className="error" role="alert">
           {friendlyError(del.error)}
         </p>
       )}
       <div className="card-actions">
-        <button type="button" className="secondary" aria-expanded={view === 'edit'} aria-label={`Edit ${m.name}`} onClick={() => toggle('edit')}>
-          Edit
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => refresh.mutate()}
+          disabled={refresh.isPending || m.state === 'frozen'}
+          aria-label={`Refresh ${m.name}`}
+        >
+          {refresh.isPending ? 'Refreshing…' : 'Refresh'}
         </button>
+        {SPOTIFY_ID.test(m.spotifyPlaylistId) && (
+          <a
+            className="button secondary"
+            href={`https://open.spotify.com/playlist/${m.spotifyPlaylistId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Spotify<span className="visually-hidden">: {m.name}</span>
+          </a>
+        )}
         <button type="button" className="secondary" aria-expanded={view === 'songs'} aria-label={`Songs on ${m.name}`} onClick={() => toggle('songs')}>
           Songs
         </button>
-        <button type="button" className="secondary" aria-label={`Duplicate ${m.name}`} onClick={() => onDuplicate(m)}>
-          Duplicate
+        <button type="button" className="secondary" aria-expanded={view === 'edit'} aria-label={`Edit ${m.name}`} onClick={() => toggle('edit')}>
+          Edit
         </button>
-        <ConfirmAction
-          label="Delete"
-          ariaLabel={`Delete ${m.name}`}
-          question="Stop syncing and delete this mapping? The playlist stays on Spotify."
-          confirmLabel="Yes, delete"
-          onConfirm={() => del.mutate(undefined)}
-          busy={del.isPending}
-          danger
-        />
+        <button
+          type="button"
+          className="link"
+          aria-expanded={more}
+          aria-controls={moreId}
+          aria-label={`More for ${m.name}`}
+          onClick={() => setMore(!more)}
+        >
+          More
+        </button>
       </div>
+      {more && (
+        <div className="card-actions" id={moreId}>
+          <button type="button" className="secondary" aria-label={`Duplicate ${m.name}`} onClick={() => onDuplicate(m)}>
+            Duplicate
+          </button>
+          <ConfirmAction
+            label="Delete"
+            ariaLabel={`Delete ${m.name}`}
+            question="Stop syncing and delete this mapping? The playlist stays on Spotify."
+            confirmLabel="Yes, delete"
+            onConfirm={() => del.mutate(undefined)}
+            busy={del.isPending}
+            danger
+          />
+        </div>
+      )}
       {view === 'edit' && <EditMapping key={m.updatedAt} m={m} onDone={() => setView('none')} />}
       {view === 'songs' && <SongList m={m} />}
     </article>
   );
 }
 
+/** The home page: every playlist, how its last sync went, and everything you can do with it. */
 export function Playlists() {
+  const qc = useQueryClient();
   const mappings = useQuery({ queryKey: ['mappings'], queryFn: api.mappings });
+  const [summary, setSummary] = useState<string | null>(null);
+  const all = useMutation({
+    mutationFn: api.syncAll,
+    onSuccess: (run) => {
+      const updated = run.results.filter((r) => r.result === 'updated').length;
+      const failed = run.results.filter((r) => r.result === 'error').length;
+      setSummary(`Synced ${plural(run.results.length, 'playlist')}: ${updated} updated${failed ? `, ${failed} failed` : ''}.`);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['mappings'] });
+      void qc.invalidateQueries({ queryKey: ['mapping-songs'] });
+      void qc.invalidateQueries({ queryKey: ['review-count'] });
+    },
+  });
   const [adding, setAdding] = useState(false);
   const [copyOf, setCopyOf] = useState<Mapping | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -540,7 +612,7 @@ export function Playlists() {
   const { hash } = useLocation();
   const loaded = mappings.isSuccess;
 
-  // Dashboard links (#mapping-<id>) land on the right card once the list is there.
+  // Links to one playlist (#mapping-<id>) land on its card once the list is there.
   useEffect(() => {
     if (loaded && hash.startsWith('#mapping-')) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
   }, [loaded, hash]);
@@ -552,11 +624,27 @@ export function Playlists() {
         title="Playlists"
         lede="Each playlist follows a Planning Center service type or plan. The app owns these playlists: tracks added by hand on Spotify are removed at the next change."
         action={
-          <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
-            {adding ? 'Close' : 'Add a playlist'}
-          </button>
+          <div className="actions">
+            <button type="button" className="secondary" onClick={() => all.mutate()} disabled={all.isPending || !mappings.data?.length}>
+              {all.isPending ? 'Refreshing all…' : 'Refresh all'}
+            </button>
+            <button type="button" className={adding ? 'secondary' : 'primary'} aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
+              {adding ? 'Close' : 'Add a playlist'}
+            </button>
+          </div>
         }
       />
+      {summary && (
+        <p className="ok" role="status">
+          {summary}
+        </p>
+      )}
+      {all.isError && (
+        <p className="error" role="alert">
+          {friendlyError(all.error)}
+        </p>
+      )}
+      <Banners mappings={mappings.data ?? []} />
       {message && (
         <p className="ok" role="status">
           {message}

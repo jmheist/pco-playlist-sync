@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { Dashboard } from '../../src/web/pages/Dashboard';
+import { Playlists } from '../../src/web/pages/Playlists';
 import { mapping } from './fixtures';
 import { mockApi, renderWithProviders, type Handler } from './helpers';
 
@@ -33,15 +33,14 @@ function base(extra: Record<string, unknown> = {}) {
 const card = async (name: string) => (await screen.findByRole('heading', { level: 2, name })).closest('article')!;
 const choosyCardLabel = () => screen.getByRole('heading', { level: 2, name: 'Choosy' }).closest('article')!;
 
-describe('Dashboard', () => {
+describe('Playlists page: status, refresh and banners', () => {
   it('shows a card per mapping with type, source, state, last sync and track count', async () => {
     base({
       'GET /api/mappings': [mapping(), mapping({ id: 'm2', type: 'songbook', name: 'Learning', trackCount: 31, lastSyncedAt: null })],
     });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const c = await card('Sunday Morning – Setlist');
-    expect(within(c).getByText('Setlist')).toBeInTheDocument();
-    expect(within(c).getByText('Sunday Morning')).toBeInTheDocument();
+    expect(within(c).getByText('Setlist · Sunday Morning')).toBeInTheDocument();
     expect(within(c).getByText('Up to date')).toBeInTheDocument();
     expect(within(c).getByText('6 tracks')).toBeInTheDocument();
     const d = await card('Learning');
@@ -51,7 +50,7 @@ describe('Dashboard', () => {
 
   it('links each card to its playlist on Spotify, in a new tab', async () => {
     base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: '37i9dQZF1DXcBWIGoYBM5M' })] });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const link = within(await card('Sunday Morning – Setlist')).getByRole('link', { name: 'Open in Spotify: Sunday Morning – Setlist' });
     expect(link).toHaveAttribute('href', 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
     expect(link).toHaveAttribute('target', '_blank');
@@ -60,7 +59,7 @@ describe('Dashboard', () => {
 
   it('leaves the link out for a playlist id that is not a Spotify id', async () => {
     base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: 'javascript:alert(1)' })] });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     expect(within(await card('Sunday Morning – Setlist')).queryByRole('link', { name: /Open in Spotify/ })).toBeNull();
   });
 
@@ -76,7 +75,7 @@ describe('Dashboard', () => {
         results: [{ mappingId: 'm1', name: 'x', result: 'unchanged', state: 'ok', attentionReason: null, added: [], removed: [] }],
       },
     });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const c = await card('Sunday Morning – Setlist');
     await userEvent.click(within(c).getByRole('button', { name: /^Refresh/ }));
     expect(await within(c).findByText(/1 added, 0 removed/)).toBeInTheDocument();
@@ -100,17 +99,15 @@ describe('Dashboard', () => {
       ],
       'POST /api/mappings/x/recreate-playlist': { mapping: mapping({ id: 'x', name: 'Gone' }), sync: null },
     });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const waiting = await card('Waiting one');
     // Normal between services, not a problem: a calm status, and the playlist keeps its songs.
     expect(within(waiting).getByText('Waiting for songs')).toHaveClass('tag-muted');
     expect(within(waiting).queryByText('Needs attention')).toBeNull();
     expect(within(waiting).getByText('Keeping the current songs until the songs for Christmas Eve are added in Planning Center.')).toBeInTheDocument();
     expect(within(choosyCardLabel()).getByText('Needs attention')).toBeInTheDocument();
-    // Rendered as given: the browser doesn't work out plans itself.
-    expect(calls.some((c) => c.path.includes('/plans'))).toBe(false);
     const choosy = await card('Choosy');
-    expect(within(choosy).getByRole('link', { name: 'Choose a plan' })).toHaveAttribute('href', '/playlists#mapping-c');
+    expect(within(choosy).getByRole('group', { name: 'Choose a plan for Choosy' })).toBeInTheDocument();
     const gone = await card('Gone');
     expect(within(gone).getByText('Playlist missing on Spotify — re-create?')).toBeInTheDocument();
     await userEvent.click(within(gone).getByRole('button', { name: 'Re-create playlist' }));
@@ -135,7 +132,7 @@ describe('Dashboard', () => {
         }),
       ],
     });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const c = await card('Events');
     expect(within(c).getByText('Waiting for songs')).toBeInTheDocument();
     expect(
@@ -145,7 +142,7 @@ describe('Dashboard', () => {
 
   it('shows a reconnect banner when the Spotify sign-in is broken', async () => {
     base({ 'GET /api/connections': conns({ needsReconnect: true }) });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(/Spotify/);
     expect(within(banner).getByRole('link', { name: /Reconnect Spotify/ })).toHaveAttribute('href', '/setup');
@@ -154,7 +151,7 @@ describe('Dashboard', () => {
   it('shows a reconnect banner when the saved Planning Center credentials no longer work', async () => {
     const c = conns();
     base({ 'GET /api/connections': { ...c, pco: { connected: false, orgName: null, needsReconnect: true } } });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(/saved Planning Center credentials no longer work/);
     expect(within(banner).getByRole('link', { name: /Reconnect Planning Center/ })).toHaveAttribute('href', '/setup');
@@ -163,7 +160,7 @@ describe('Dashboard', () => {
   it('tells people to update the app, not to reconnect, when Planning Center retired the API version', async () => {
     const c = conns();
     base({ 'GET /api/connections': { ...c, pco: { connected: true, orgName: 'Grace Church', needsReconnect: false, versionUnsupported: true } } });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(/retired the version of its API/);
     expect(banner).toHaveTextContent('docker compose pull && docker compose up -d');
@@ -173,18 +170,18 @@ describe('Dashboard', () => {
 
   it('shows an update banner only when an update exists', async () => {
     base();
-    const { unmount } = renderWithProviders(<Dashboard />);
+    const { unmount } = renderWithProviders(<Playlists />);
     await card('Sunday Morning – Setlist');
     expect(screen.queryByText(/is available/)).not.toBeInTheDocument();
     unmount();
     base({ 'GET /api/updates': { ...noUpdate, update: { latest: '1.3.0', newer: true, notesUrl: 'https://github.com/x/y/releases/tag/v1.3.0' } } });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     expect(await screen.findByText(/Version 1\.3\.0 is available/)).toBeInTheDocument();
   });
 
   it('points to the review screen when songs need review', async () => {
     base({ 'GET /api/review/count': { count: 2 } });
-    renderWithProviders(<Dashboard />);
+    renderWithProviders(<Playlists />);
     expect(await screen.findByRole('link', { name: /2 songs need review/ })).toHaveAttribute('href', '/review');
   });
 });

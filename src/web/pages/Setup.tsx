@@ -157,10 +157,10 @@ function StepPanel({ step, conns, clearSpotifyError, onDone }: StepProps) {
       return (
         <>
           <h2>Setup is complete</h2>
-          <p>The playlists sync every hour. You can add more and check on them from the dashboard.</p>
+          <p>The playlists sync every hour. You can add more and check on them from the Playlists page.</p>
           <p>
             <Link className="button primary" to="/">
-              Go to the dashboard
+              Go to your playlists
             </Link>
           </p>
         </>

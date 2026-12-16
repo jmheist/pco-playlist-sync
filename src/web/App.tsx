@@ -7,7 +7,6 @@ import { Footer } from './components/Footer';
 import { Nav } from './components/Nav';
 import { PageHeader } from './components/PageHeader';
 import { AcceptInvite } from './pages/AcceptInvite';
-import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
 import { Playlists } from './pages/Playlists';
 import { Review } from './pages/Review';
@@ -104,12 +103,18 @@ function OldLogsAddress() {
   return <Navigate to={tab === 'audit' ? '/settings?tab=logs&log=audit' : '/settings?tab=logs'} replace />;
 }
 
+/** The playlists used to have their own page: `/playlists#mapping-<id>` still lands on that card. */
+function OldPlaylistsAddress() {
+  const { hash } = useLocation();
+  return <Navigate to={`/${hash}`} replace />;
+}
+
 function NotFound() {
   return (
     <>
       <PageHeader kicker="Not found" title="Page not found" />
       <p>
-        There’s nothing at this address. <Link to="/">Go to the dashboard</Link>
+        There’s nothing at this address. <Link to="/">Go to your playlists</Link>
       </p>
     </>
   );
@@ -130,9 +135,9 @@ export function App() {
             </RequireAuth>
           }
         >
-          <Route index element={<Dashboard />} />
+          <Route index element={<Playlists />} />
           <Route path="review" element={<Review />} />
-          <Route path="playlists" element={<Playlists />} />
+          <Route path="playlists" element={<OldPlaylistsAddress />} />
           <Route path="logs" element={<OldLogsAddress />} />
           <Route path="users" element={<Navigate to="/settings?tab=people" replace />} />
           <Route path="settings" element={<Settings />} />

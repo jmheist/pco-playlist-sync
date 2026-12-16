@@ -1,6 +1,6 @@
 import { E2E, expect, expectNothingUnsafe, fastSetup, mockState, setMockPlaylistTracks, test } from './fixtures.js';
 
-test('dashboard: Refresh all syncs and the mock records the playlist write', async ({ app, browser }) => {
+test('playlists page: Refresh all syncs and the mock records the playlist write', async ({ app, browser }) => {
   const seeded = await fastSetup(app);
   const context = await browser.newContext({ baseURL: app.url, storageState: seeded.storageState });
   const page = await context.newPage();

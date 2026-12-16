@@ -48,7 +48,7 @@ If you reach the app over HTTPS and the redirect address in your Spotify app is 
 
 ## If Spotify asks you to sign in again later
 
-Spotify can end the connection (for example if you change your password or remove the app under your Spotify account's apps). The dashboard then shows a banner. Choose **Reconnect Spotify** and repeat the sign-in.
+Spotify can end the connection (for example if you change your password or remove the app under your Spotify account's apps). The Playlists page then shows a banner. Choose **Reconnect Spotify** and repeat the sign-in.
 
 To change the app keys or sign in again later, open **Settings → Connections**.
 
