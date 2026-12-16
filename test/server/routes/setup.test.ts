@@ -96,6 +96,31 @@ describe('setup flow', () => {
     expect(await status()).toEqual({ needsOwner: false, pcoConnected: true, spotifyConnected: true, setupComplete: true });
   });
 
+  it('setup complete records the reporting choice (no body means on) and marks the notice seen', async () => {
+    for (const [payload, enabled] of [[undefined, true], [{ reportingEnabled: false }, false]] as const) {
+      const { app, services } = await buildRouteTestApp();
+      const cookie = await setupOwner(app);
+      await connectPco(app, cookie);
+      await connectSpotify(app, cookie);
+      const res = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie }, ...(payload ? { payload } : {}) });
+      expect(res.statusCode).toBe(200);
+      expect(services.settings.get('reportingEnabled')).toBe(enabled);
+      expect(services.settings.get('reportingNoticeSeen')).toBe(true);
+    }
+  });
+
+  it('setup complete leaves reporting alone when forced off, and rejects unknown body keys', async () => {
+    const { app, services } = await buildRouteTestApp({ config: { reportingForcedOff: true } });
+    const cookie = await setupOwner(app);
+    await connectPco(app, cookie);
+    await connectSpotify(app, cookie);
+    const bad = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie }, payload: { nope: 1 } });
+    expect(bad.statusCode).toBe(400);
+    const res = await app.inject({ method: 'POST', url: '/api/setup/complete', headers: { cookie }, payload: { reportingEnabled: true } });
+    expect(res.statusCode).toBe(200);
+    expect(services.settings.get('reportingNoticeSeen')).toBe(false);
+  });
+
   it('refuses a second owner with 403', async () => {
     const { app } = await buildRouteTestApp();
     await setupOwner(app);

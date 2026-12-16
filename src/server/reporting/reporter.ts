@@ -14,6 +14,9 @@ const JITTER_MS = HOUR;
 const MIN_GAP_MS = 20 * HOUR;
 const SYSTEM = { kind: 'system' } as const;
 
+/** docker when /.dockerenv exists, else node. */
+export const detectRuntime = (): 'docker' | 'node' => (existsSync('/.dockerenv') ? 'docker' : 'node');
+
 /** Whether a report may go out now. Everything below must hold; the 20 h gap keeps retries and restarts from double-sending. */
 export function shouldSend(s: {
   setupComplete: boolean;
@@ -57,7 +60,7 @@ export function startReporter(o: ReporterOptions): { stop(): void; runNow(): Pro
   const random = o.random ?? Math.random;
   const fetchImpl = o.fetchImpl ?? reportFetch;
   const log = o.log ?? { debug: () => undefined };
-  const runtime = o.runtime ?? (existsSync('/.dockerenv') ? 'docker' : 'node');
+  const runtime = o.runtime ?? detectRuntime();
 
   const runNow = async (): Promise<void> => {
     try {

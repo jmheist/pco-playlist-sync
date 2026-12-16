@@ -12,6 +12,7 @@ import { registerCsrfGuard } from './routes/csrf.js';
 import { registerErrorHandler } from './routes/errors.js';
 import { registerLogRoutes } from './routes/logs.js';
 import { registerMappingRoutes } from './routes/mappings.js';
+import { registerReportingRoutes } from './routes/reporting.js';
 import { registerReviewRoutes } from './routes/review.js';
 import { registerBackupRoutes, registerSettingsRoutes } from './routes/settings.js';
 import { registerThemeRoutes } from './routes/theme.js';
@@ -89,6 +90,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerUserRoutes(app, ctx);
     registerSettingsRoutes(app, ctx);
     registerThemeRoutes(app, ctx);
+    registerReportingRoutes(app, ctx);
     registerCompanionRoutes(app, ctx);
   }
   registerStaticUi(app, deps.webDir ?? null);

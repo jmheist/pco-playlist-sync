@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { createOwner } from '../auth/users.js';
 import { adoptUploadedBackup } from '../backup/backup.js';
 import { users } from '../db/schema.js';
@@ -9,6 +10,8 @@ import { backupDirOf, MAX_BACKUP_UPLOAD_BYTES, receiveBackupUpload, registerUplo
 import { credentialsSchema, publicUser, signIn } from './auth.js';
 import type { RouteCtx } from './context.js';
 import { ApiError } from './errors.js';
+
+const completeBody = z.object({ reportingEnabled: z.boolean().optional() }).strict();
 
 export function registerSetupRoutes(app: FastifyInstance, ctx: RouteCtx): void {
   const { db, settings, secrets } = ctx.services;
@@ -62,8 +65,15 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: RouteCtx): void {
 
   // Not in the original plan: the wizard's last step marks setup done (it can map as many playlists as it likes first).
   app.post('/api/setup/complete', { preHandler: ctx.guards.requireUser }, async (req) => {
+    // No body (older callers) means reporting on.
+    const body = completeBody.parse(req.body ?? {});
     if (!ctx.services.pcoConnected() || !spotifyConnected()) {
       throw new ApiError(409, 'setup_incomplete', 'Connect Planning Center and Spotify first');
+    }
+    // The wizard shows the notice, so choosing here counts as seeing it. Not when reporting is forced off.
+    if (!ctx.config.reportingForcedOff) {
+      settings.set('reportingEnabled', body.reportingEnabled ?? true, req.actor!);
+      settings.set('reportingNoticeSeen', true, req.actor!);
     }
     if (!settings.get('setupComplete')) settings.set('setupComplete', true, req.actor!);
     return { setupComplete: true };
