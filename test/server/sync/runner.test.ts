@@ -624,7 +624,8 @@ describe('Review Focus', () => {
     expect(mapping('fine')).toMatchObject({ state: 'ok', attentionReason: null });
     expect(tracksOf('pl-fine')).toEqual([uri('1'), uri('2')]);
     expect(summary.status).toBe('partial');
-    expect(items('gone')).toEqual([expect.objectContaining({ result: 'error' })]);
+    expect(items('gone')).toEqual([expect.objectContaining({ result: 'error', errorKind: 'playlist_missing' })]);
+    expect(items('fine')[0]!.errorKind).toBeNull();
 
     addPlaylist('pl-gone'); // recreated: recovers on the next sync
     await syncAll(ctx, 'schedule', SYSTEM);
@@ -682,6 +683,15 @@ describe('errors and recovery', () => {
     expect(mapping('m2')).toMatchObject({ state: 'needs_attention', attentionReason: 'sync_error' });
     expect(items('m2')).toEqual([]); // never attempted
     expect(sp.state.requests).toEqual([]);
+  });
+
+  it('stores the error kind on a failed item (Spotify 502 -> spotify_unavailable)', async () => {
+    addPlan('p2', SUN2, ['1']);
+    addMapping({ id: 'm1', type: 'setlist' });
+    addPlaylist('pl-m1');
+    server.use(http.get('https://api.spotify.com/*', () => new HttpResponse(null, { status: 502 })));
+    await syncAll(ctx, 'schedule', SYSTEM);
+    expect(items('m1')).toEqual([expect.objectContaining({ result: 'error', errorKind: 'spotify_unavailable' })]);
   });
 
   it('disabled mappings are not synced', async () => {

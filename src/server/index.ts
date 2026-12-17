@@ -9,6 +9,7 @@ import { loadConfig, type Config } from './config.js';
 import { openDb } from './db/client.js';
 import { checkCompat, dbSchemaVersion, DEFAULT_MIGRATIONS_DIR, migrate, schemaVersionIn } from './db/migrate.js';
 import type { LogStream } from './logging.js';
+import { startReporter } from './reporting/reporter.js';
 import { loadOrCreateKey } from './secrets/crypto.js';
 import { createAppServices, type AppServices, type RestartRequest } from './services.js';
 import { createSettings } from './settings/settings.js';
@@ -90,6 +91,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   const db = openDb(dbPath);
 
   let scheduler: Scheduler | null = null;
+  let reporter: ReturnType<typeof startReporter> | null = null;
   let initialTimer: ReturnType<typeof setTimeout> | undefined;
   let app: FastifyInstance | undefined;
   try {
@@ -155,8 +157,19 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
       const pruneCtx = { db, settings, now: services.now } as unknown as SyncCtx;
       scheduler = startScheduler(pruneCtx, () => settings.get('syncIntervalMinutes'), { sync: guardedSync, onError });
       const sched = scheduler;
+      const log = builtApp.log;
+      reporter = startReporter({
+        db,
+        settings,
+        config,
+        version,
+        dataDir: config.dataDir,
+        log: { debug: (msg, meta) => log.debug(meta ?? {}, msg) },
+      });
+      const rep = reporter;
       services.beforeRestart.push(() => {
         sched.stop();
+        rep.stop();
         if (initialTimer) clearTimeout(initialTimer);
       });
       initialTimer = setTimeout(() => {
@@ -170,6 +183,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     const close = () =>
       (closing ??= (async () => {
         scheduler?.stop();
+        reporter?.stop();
         if (initialTimer) clearTimeout(initialTimer);
         const waitMs = opts.shutdownSyncWaitMs ?? DEFAULT_SHUTDOWN_SYNC_WAIT_MS;
         let timer: NodeJS.Timeout | undefined;
@@ -189,6 +203,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     return { app: builtApp, mode, url, services, scheduler, close };
   } catch (e) {
     scheduler?.stop();
+    reporter?.stop();
     if (initialTimer) clearTimeout(initialTimer);
     await app?.close().catch(() => undefined);
     if (db.$client.open) db.$client.close();

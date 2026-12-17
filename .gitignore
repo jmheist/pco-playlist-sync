@@ -13,3 +13,5 @@ data/
 secret.key
 *.db-wal
 *.db-shm
+reporter/node_modules/
+reporter/.wrangler/

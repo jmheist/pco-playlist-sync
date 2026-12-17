@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Fragment, useId, useState, type FormEvent } from 'react';
 import { AUDIT_ACTIONS } from '../../shared/types';
 import { api, friendlyError, type AuditEntry, type AuditFilters, type SyncRun } from '../api';
+import { issueUrlWithDiagnostics } from '../components/Footer';
 import { Tabs } from '../components/Tabs';
 import { formatDateTime, plural } from '../format';
 
@@ -291,6 +292,38 @@ function AuditLog() {
   );
 }
 
+/** Copies the app's own diagnostics text, or opens a prefilled GitHub issue with it. */
+function Diagnostics() {
+  const diagnostics = useQuery({ queryKey: ['diagnostics'], queryFn: api.diagnostics, retry: false });
+  const [copied, setCopied] = useState(false);
+  if (!diagnostics.data) return null;
+  const { text } = diagnostics.data;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="actions">
+      <button type="button" className="secondary" onClick={() => void copy()}>
+        Copy diagnostics
+      </button>
+      {copied && (
+        <span className="ok" role="status">
+          Copied
+        </span>
+      )}
+      <a href={issueUrlWithDiagnostics(text)} target="_blank" rel="noopener noreferrer">
+        Open a GitHub issue with these details
+      </a>
+    </div>
+  );
+}
+
 const TABS = [
   { key: 'runs', label: 'Sync runs' },
   { key: 'audit', label: 'Audit log' },
@@ -301,6 +334,7 @@ export function Logs() {
   return (
     <>
       <h2>Logs</h2>
+      <Diagnostics />
       <Tabs label="Logs" tabs={TABS} param="log">
         {(current) =>
           current === 'runs' ? (

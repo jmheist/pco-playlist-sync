@@ -195,3 +195,43 @@ describe('Playlists page: status, refresh and banners', () => {
     expect(await screen.findByRole('link', { name: /2 songs need review/ })).toHaveAttribute('href', '/review');
   });
 });
+
+describe('Playlists page: usage reporting notice', () => {
+  const state = (o: Record<string, unknown> = {}) => ({ enabled: true, noticeSeen: false, forcedOff: false, lastSentAt: null, lastBody: null, ...o });
+  const NOTICE = /sends anonymous usage counts once a day/;
+
+  it('shows the notice with a link to the Settings section', async () => {
+    base({ 'GET /api/reporting': state() });
+    renderWithProviders(<Playlists />);
+    expect(await screen.findByText(NOTICE)).toHaveTextContent('No names, songs or plans are sent.');
+    expect(screen.getByRole('link', { name: 'What’s sent?' })).toHaveAttribute('href', '/settings?tab=backups#usage-reporting');
+  });
+
+  it('is hidden once seen, and when forced off', async () => {
+    base({ 'GET /api/reporting': state({ noticeSeen: true }) });
+    const first = renderWithProviders(<Playlists />);
+    await screen.findByText('Sunday Morning – Setlist');
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    first.unmount();
+    base({ 'GET /api/reporting': state({ forcedOff: true }) });
+    renderWithProviders(<Playlists />);
+    await screen.findByText('Sunday Morning – Setlist');
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('OK marks the notice seen', async () => {
+    const calls = base({ 'GET /api/reporting': state(), 'PATCH /api/reporting': state({ noticeSeen: true }) });
+    renderWithProviders(<Playlists />);
+    await screen.findByText(NOTICE);
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ noticeSeen: true }));
+  });
+
+  it('Turn off disables reporting and marks the notice seen', async () => {
+    const calls = base({ 'GET /api/reporting': state(), 'PATCH /api/reporting': state({ enabled: false, noticeSeen: true }) });
+    renderWithProviders(<Playlists />);
+    await screen.findByText(NOTICE);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ enabled: false, noticeSeen: true }));
+  });
+});

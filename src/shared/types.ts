@@ -73,5 +73,6 @@ export const AUDIT_ACTIONS = [
   'theme.saved',
   'theme.deleted',
   'theme.imported',
+  'reporting.sent',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

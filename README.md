@@ -41,7 +41,7 @@ To keep Spotify's request limits calm, a sync reuses the tracks it already knows
 - **Planning Center is read-only.** The app only reads from Planning Center. It never creates, changes or deletes anything there. This is built into the code and checked by tests.
 - **Never explicit.** The app never adds a track that Spotify marks as explicit. If a song only exists in an explicit version, the song is left off and flagged for review.
 - **The app owns its playlists.** The playlists the app manages are replaced to match the plan. If you add or remove a track by hand in Spotify, the app removes your change the next time the plan changes. Use a separate playlist for your own tracks.
-- **Your data stays with you.** Everything is stored in one folder on your machine. Your Planning Center token and Spotify credentials are stored encrypted there (see [SECURITY.md](SECURITY.md)).
+- **Your data stays with you.** Everything is stored in one folder on your machine. Your Planning Center token and Spotify credentials are stored encrypted there (see [SECURITY.md](SECURITY.md)). The only thing that leaves is an optional, anonymous daily count, which you can turn off ([details](docs/usage-reporting.md)).
 
 ## Screenshots
 
@@ -104,6 +104,7 @@ It creates a small Debian container, installs Docker in it and starts the app. I
 - [Install on a Mac](docs/install-mac.md)
 - [Install on Proxmox or Linux](docs/install-proxmox.md)
 - [Themes](docs/themes.md)
+- [Usage reporting](docs/usage-reporting.md)
 - [Upgrade, roll back and recover](docs/upgrade-rollback.md)
 - [Companion and scripting API](docs/companion-api.md)
 - [Contributing](CONTRIBUTING.md)
@@ -126,6 +127,7 @@ These are environment variables in the `.env` file next to `compose.yaml`. Most 
 | `PUBLIC_HOSTNAME` | empty | A host name to put in the self-signed certificate (in addition to `localhost` and the machine's LAN addresses). |
 | `TRUST_PROXY` | off | Set to `true` only if the app sits behind your own reverse proxy. It makes the app believe the proxy's `X-Forwarded-*` headers about client address, protocol and host. It trusts every hop, so never turn it on when people can reach the app directly. |
 | `LOG_LEVEL` | `info` | How much the app writes to its log. |
+| `REPORTING` | on | Set to `off` to turn off the anonymous daily usage counts for good. See [Usage reporting](docs/usage-reporting.md). |
 | `PORT` | `8888` | The port **inside** the container. Leave this alone and use `PPS_PORT`. |
 | `DATA_DIR` | `/data` | Where the app keeps its data inside the container. Leave this alone. |
 
@@ -139,7 +141,7 @@ Sync interval, match strictness, log retention and the update channel are change
 
 ## Network calls the app makes
 
-Besides Planning Center and Spotify, the app makes two small calls. It asks GitHub once a day whether a newer release exists (it only shows a notice and never updates itself). It asks YouTube's public oEmbed service (`www.youtube.com/oembed`) for the titles of videos linked in a song's Planning Center attachments, to help match songs; only the video link is sent. Nothing else leaves your machine.
+Besides Planning Center and Spotify, the app makes two small calls. It asks GitHub once a day whether a newer release exists (it only shows a notice and never updates itself). It asks YouTube's public oEmbed service (`www.youtube.com/oembed`) for the titles of videos linked in a song's Planning Center attachments, to help match songs; only the video link is sent. Once a day it also sends a small report of anonymous counts (no names, songs or plans) to help the developer see how the app is used. You can see exactly what was sent and turn it off in **Settings**. See [Usage reporting](docs/usage-reporting.md). Nothing else leaves your machine.
 
 ## Licence and trademarks
 

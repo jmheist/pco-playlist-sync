@@ -49,6 +49,12 @@ export const SETTING_SCHEMAS = {
   trackCache: z.record(z.string(), z.object({ track: cachedTrackSchema.nullable(), checkedAt: z.number(), usedAt: z.number().optional() })),
   /** Org-local day (YYYY-MM-DD) the overnight track check last finished. Set by the sync. */
   trackRefreshDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Whether the daily anonymous usage report may be sent (the owner's switch). */
+  reportingEnabled: z.boolean(),
+  /** Whether the owner has been shown the reporting notice (nothing is sent before that). */
+  reportingNoticeSeen: z.boolean(),
+  /** The last report sent: when, and the exact JSON. Set by the reporter; left out of downloaded backups. */
+  reportingLastReport: z.object({ sentAt: z.number().int(), body: z.string().max(16384) }).nullable(),
 };
 
 export type SettingsMap = { [K in keyof typeof SETTING_SCHEMAS]: z.infer<(typeof SETTING_SCHEMAS)[K]> };
@@ -69,6 +75,9 @@ export const SETTING_DEFAULTS: SettingsMap = {
   customThemes: [],
   trackCache: {},
   trackRefreshDate: null,
+  reportingEnabled: true,
+  reportingNoticeSeen: false,
+  reportingLastReport: null,
 };
 
 export interface Settings {

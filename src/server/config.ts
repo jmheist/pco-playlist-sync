@@ -17,7 +17,14 @@ export interface Config {
   pcoBaseUrl: string;
   spotifyApiBaseUrl: string;
   spotifyAccountsBaseUrl: string;
+  /** REPORTING_URL: where the daily usage report goes. Empty means never send. */
+  reportingUrl: string;
+  /** REPORTING=off (also 0, false, no): usage reporting is forced off and its switch is hidden. */
+  reportingForcedOff: boolean;
 }
+
+/** Where usage reports go by default. Empty until the reporting service is deployed: empty means never send. */
+export const DEFAULT_REPORTING_URL = '';
 
 export const DEFAULT_URLS = {
   pco: DEFAULT_PCO_BASE_URL,
@@ -32,6 +39,13 @@ function parseBool(name: string, v: string | undefined): boolean {
   if (/^(1|true|yes|on)$/i.test(v)) return true;
   if (/^(0|false|no|off)$/i.test(v)) return false;
   throw new Error(`Invalid ${name}: ${v} (use true or false)`);
+}
+
+function parseReportingOn(v: string | undefined): boolean {
+  if (v === undefined || v === '') return true;
+  if (/^(1|true|yes|on)$/i.test(v)) return true;
+  if (/^(0|false|no|off)$/i.test(v)) return false;
+  throw new Error(`Invalid REPORTING: ${v} (use off to turn it off, or leave it empty)`);
 }
 
 function parseUrl(name: string, v: string | undefined, def: string): string {
@@ -64,5 +78,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pcoBaseUrl: parseUrl('PCO_BASE_URL', env.PCO_BASE_URL, DEFAULT_URLS.pco),
     spotifyApiBaseUrl: parseUrl('SPOTIFY_API_BASE_URL', env.SPOTIFY_API_BASE_URL, DEFAULT_URLS.spotifyApi),
     spotifyAccountsBaseUrl: parseUrl('SPOTIFY_ACCOUNTS_BASE_URL', env.SPOTIFY_ACCOUNTS_BASE_URL, DEFAULT_URLS.spotifyAccounts),
+    reportingUrl: parseUrl('REPORTING_URL', env.REPORTING_URL, DEFAULT_REPORTING_URL),
+    // REPORTING=off means forced off; REPORTING=on (or unset) leaves it to the owner's setting.
+    reportingForcedOff: !parseReportingOn(env.REPORTING),
   };
 }
