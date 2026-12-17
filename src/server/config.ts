@@ -24,7 +24,7 @@ export interface Config {
 }
 
 /** Where usage reports go by default. Empty until the reporting service is deployed: empty means never send. */
-export const DEFAULT_REPORTING_URL = '';
+export const DEFAULT_REPORTING_URL = 'https://pco-playlist-sync-reports.pco-playlist-sync-reporter.workers.dev';
 
 export const DEFAULT_URLS = {
   pco: DEFAULT_PCO_BASE_URL,
