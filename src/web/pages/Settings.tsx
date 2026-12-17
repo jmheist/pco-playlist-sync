@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { api, ApiError, friendlyError, type Backup, type Settings as SettingsData } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { ReportingNotice } from '../components/ReportingNotice';
 import { Appearance } from './Appearance';
 import { Connections } from './Connections';
 import { Logs } from './Logs';
@@ -531,14 +532,14 @@ function UsageReporting() {
   }, [loaded, hash]);
   const r = reporting.data;
   return (
-    <section id="usage-reporting">
-      <h2 className="panel-subhead">Usage reporting</h2>
+    <section className="settings-group" id="usage-reporting">
+      <h2>Usage reporting</h2>
       {reporting.isError && <p className="muted">Couldn’t load this setting right now.</p>}
       {r?.forcedOff && <p className="muted">Usage reporting is turned off for this install (REPORTING=off).</p>}
       {r && !r.forcedOff && (
         <>
           <div className="field">
-            <label>
+            <label className="check">
               <input
                 type="checkbox"
                 role="switch"
@@ -708,6 +709,7 @@ export function Settings() {
   return (
     <>
       <PageHeader kicker="Admin" title="Settings" />
+      <ReportingNotice />
       <Tabs label="Settings" tabs={TABS} keepMounted dropOnLeave={{ connections: ['spotifyError'], logs: ['log'] }}>
         {(current) => {
           switch (current) {
@@ -715,16 +717,22 @@ export function Settings() {
               return (
                 <>
                   <Connections />
-                  <h2 className="panel-subhead">API keys</h2>
-                  <ApiKeys />
+                  <section className="settings-group">
+                    <h2>API keys</h2>
+                    <ApiKeys />
+                  </section>
                 </>
               );
             case 'people':
               return (
                 <>
-                  <Users />
-                  <h2 className="panel-subhead">Change your password</h2>
-                  <ChangePassword />
+                  <section className="settings-group">
+                    <Users />
+                  </section>
+                  <section className="settings-group">
+                    <h2>Change your password</h2>
+                    <ChangePassword />
+                  </section>
                 </>
               );
             case 'logs':
@@ -734,11 +742,15 @@ export function Settings() {
             case 'backups':
               return (
                 <>
-                  <h2>Backups</h2>
-                  <Backups isOwner={me.data?.role === 'owner'} />
+                  <section className="settings-group">
+                    <h2>Backups</h2>
+                    <Backups isOwner={me.data?.role === 'owner'} />
+                  </section>
                   <UsageReporting />
-                  <h2 className="panel-subhead">Version and updates</h2>
-                  <Version />
+                  <section className="settings-group">
+                    <h2>Version and updates</h2>
+                    <Version />
+                  </section>
                 </>
               );
             default:
