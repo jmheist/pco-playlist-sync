@@ -74,7 +74,7 @@ If you installed before this feature existed, the Playlists page shows a one-tim
 
 ## Where it goes and how long it is kept
 
-Reports go to a small service run by the app's developer on Cloudflare. Only the developer can see the data. He sees totals and a table of installs by the random code, with no way to tell who is behind one. Reports are deleted after 400 days.
+Reports go to a small service run by the app's developer on Cloudflare, at `https://pco-playlist-sync-reports.pco-playlist-sync-reporter.workers.dev`. Only the developer can see the data. He sees totals and a table of installs by the random code, with no way to tell who is behind one. Reports are deleted after 400 days.
 
 The app sends one report a day at most. If it can't reach the service, it just tries again later and never tells you.
 

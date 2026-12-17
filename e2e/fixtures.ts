@@ -80,6 +80,8 @@ async function startApp(): Promise<{ app: RunningApp; stop: () => Promise<void> 
       PCO_BASE_URL: MOCK,
       SPOTIFY_API_BASE_URL: `http://127.0.0.1:${MOCK_PORTS.spotifyApi}`,
       SPOTIFY_ACCOUNTS_BASE_URL: `http://127.0.0.1:${MOCK_PORTS.spotifyAccounts}`,
+      // Test runs never report to the real Worker; the mock server just answers 404.
+      REPORTING_URL: MOCK,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
