@@ -70,7 +70,7 @@ In the app, open **Settings**, then **Backups and version**, then **Usage report
 
   This hides the switch in the app too. If your `compose.yaml` is older, replace it with the current one from this repository first. It needs a line that passes `REPORTING` to the app.
 
-If you installed before this feature existed, the Playlists page shows a one-time notice after you upgrade, with **OK** and **Turn off**. Nothing is sent until someone has seen it.
+If you installed before this feature existed, the top of the **Settings** page shows a one-time notice after you upgrade, with **OK** and **Turn off**. Nothing is sent until an admin has answered it there (or changed the switch under **Usage reporting**).
 
 ## Where it goes and how long it is kept
 

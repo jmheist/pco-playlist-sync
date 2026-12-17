@@ -532,3 +532,43 @@ describe('Settings: usage reporting', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
 });
+
+describe('Settings: usage reporting notice', () => {
+  const state = (o: Record<string, unknown> = {}) => ({ enabled: true, noticeSeen: false, forcedOff: false, lastSentAt: null, lastBody: null, ...o });
+  const NOTICE = /sends anonymous usage counts once a day/;
+
+  it('shows the notice above the tabs, with a link to the section', async () => {
+    base({ 'GET /api/reporting': state() });
+    renderWithProviders(<Settings />, { route: '/settings?tab=connections' });
+    expect(await screen.findByText(NOTICE)).toHaveTextContent('No names, songs or plans are sent.');
+    expect(screen.getByRole('link', { name: 'What’s sent?' })).toHaveAttribute('href', '/settings?tab=backups#usage-reporting');
+  });
+
+  it('is hidden once seen, and when forced off', async () => {
+    base({ 'GET /api/reporting': state({ noticeSeen: true }) });
+    const first = renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByRole('heading', { name: 'Usage reporting' });
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    first.unmount();
+    base({ 'GET /api/reporting': state({ forcedOff: true }) });
+    renderWithProviders(<Settings />, { route: '/settings?tab=backups' });
+    await screen.findByText(/turned off for this install/);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('OK marks the notice seen', async () => {
+    const calls = base({ 'GET /api/reporting': state(), 'PATCH /api/reporting': state({ noticeSeen: true }) });
+    renderWithProviders(<Settings />);
+    await screen.findByText(NOTICE);
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ noticeSeen: true }));
+  });
+
+  it('Turn off disables reporting and marks the notice seen', async () => {
+    const calls = base({ 'GET /api/reporting': state(), 'PATCH /api/reporting': state({ enabled: false, noticeSeen: true }) });
+    renderWithProviders(<Settings />);
+    await screen.findByText(NOTICE);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ enabled: false, noticeSeen: true }));
+  });
+});

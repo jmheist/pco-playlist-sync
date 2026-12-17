@@ -54,33 +54,6 @@ export function Attention({ m }: { m: Mapping }) {
   }
 }
 
-/** The one-time notice about anonymous usage counts. Self-contained so it can sit anywhere in Banners. */
-function ReportingNotice() {
-  const qc = useQueryClient();
-  const reporting = useQuery({ queryKey: ['reporting'], queryFn: api.reporting });
-  const save = useMutation({
-    mutationFn: api.setReporting,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['reporting'] }),
-  });
-  if (!reporting.data || reporting.data.forcedOff || reporting.data.noticeSeen) return null;
-  return (
-    <div className="banner banner-note">
-      <p>
-        This version sends anonymous usage counts once a day to help improve the app. No names, songs or plans are sent.{' '}
-        <Link to="/settings?tab=backups#usage-reporting">What’s sent?</Link>
-      </p>
-      <span className="actions">
-        <button type="button" className="secondary" disabled={save.isPending} onClick={() => save.mutate({ noticeSeen: true })}>
-          OK
-        </button>
-        <button type="button" className="secondary" disabled={save.isPending} onClick={() => save.mutate({ enabled: false, noticeSeen: true })}>
-          Turn off
-        </button>
-      </span>
-    </div>
-  );
-}
-
 export function Banners({ mappings }: { mappings: Mapping[] }) {
   const conns = useQuery({ queryKey: ['connections'], queryFn: api.connections });
   const updates = useQuery({ queryKey: ['updates'], queryFn: api.updates, staleTime: 60 * 60_000 });
@@ -127,7 +100,6 @@ export function Banners({ mappings }: { mappings: Mapping[] }) {
           </Link>
         </div>
       )}
-      <ReportingNotice />
       {update?.newer && (
         <div className="banner banner-note">
           <p>
