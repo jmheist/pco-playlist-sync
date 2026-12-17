@@ -8,5 +8,5 @@ crons = ["0 3 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "pco-playlist-sync-reports"
-# Run `npx wrangler d1 create pco-playlist-sync-reports` and paste the id it prints here.
-database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+# Created with `npx wrangler d1 create pco-playlist-sync-reports` on 2026-12-17.
+database_id = "7561ac4c-4532-4f22-9f4a-42c541741400"

@@ -13,7 +13,8 @@ import { createSpotifyMock } from '../mocks/spotify.js';
 import { makeTestDb, type TempDb } from './db.js';
 
 /** Config with every default (as with an empty environment), on port 0 with logging off. */
-export const baseConfig = (): Config => ({ ...loadConfig({}), port: 0, dataDir: '/tmp/pco-playlist-sync-test', logLevel: 'silent' });
+// reportingUrl '': tests never point at the real reporting Worker.
+export const baseConfig = (): Config => ({ ...loadConfig({}), port: 0, dataDir: '/tmp/pco-playlist-sync-test', logLevel: 'silent', reportingUrl: '' });
 
 /** Health-only app (no services). */
 export async function buildTestApp(): Promise<FastifyInstance> {
