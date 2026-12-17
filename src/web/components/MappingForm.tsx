@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { PlaylistType } from '../../shared/types';
-import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan, type PlanRefLite } from '../api';
+import { api, ApiError, friendlyError, type CreateMapping, type MappingWithSync, type Plan } from '../api';
 import { namePlanFrom } from '../../shared/playlistName';
 import { focusNameProblemOnEnter, namePlanOf, nextPlanOf } from './PlaylistNameField';
 import { PlanChecklist, usePlanWindow } from './PlanChecklist';
@@ -29,39 +29,21 @@ export function planLabel(p: Plan): string {
 
 const weeksValid = (s: string) => /^\d{1,2}$/.test(s) && Number(s) <= 52;
 
-/** Starting values, for duplicating a playlist. The copy always gets a new Spotify playlist. */
-export interface MappingFormInitial {
-  type: PlaylistType;
-  serviceTypeId: string;
-  planIds: string[];
-  /** The original's plans still in Planning Center, to label ones outside the checklist's window. */
-  plans?: PlanRefLite[];
-  weeksBack: number;
-  weeksAhead: number;
-  name: string;
-  /** The description as typed (blank = the default line). */
-  description?: string;
-  isPublic: boolean;
-}
-
 interface Props {
   onSaved?: (result: MappingWithSync) => void;
-  initial?: MappingFormInitial;
 }
 
 /** Adds a mapping: what to follow in Planning Center and which Spotify playlist to keep in step with it. */
-export function MappingForm({ onSaved, initial }: Props) {
+export function MappingForm({ onSaved }: Props) {
   const id = useId();
   const qc = useQueryClient();
-  const [type, setType] = useState<PlaylistType>(initial?.type ?? 'setlist');
-  const [serviceTypeId, setServiceTypeId] = useState(initial?.serviceTypeId ?? '');
-  const [planIds, setPlanIds] = useState<string[]>(initial?.planIds ?? []);
-  const [weeksBack, setWeeksBack] = useState(String(initial?.weeksBack ?? DEFAULT_WEEKS_BACK));
-  const [weeksAhead, setWeeksAhead] = useState(String(initial?.weeksAhead ?? DEFAULT_WEEKS_AHEAD));
-  const [playlist, setPlaylist] = useState<PickerValue>(
-    initial ? { kind: 'create', name: initial.name, isPublic: initial.isPublic } : null,
-  );
-  const [description, setDescription] = useState(initial?.description ?? '');
+  const [type, setType] = useState<PlaylistType>('setlist');
+  const [serviceTypeId, setServiceTypeId] = useState('');
+  const [planIds, setPlanIds] = useState<string[]>([]);
+  const [weeksBack, setWeeksBack] = useState(String(DEFAULT_WEEKS_BACK));
+  const [weeksAhead, setWeeksAhead] = useState(String(DEFAULT_WEEKS_AHEAD));
+  const [playlist, setPlaylist] = useState<PickerValue>(null);
+  const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const serviceTypes = useQuery({ queryKey: ['service-types'], queryFn: api.serviceTypes });
@@ -177,7 +159,7 @@ export function MappingForm({ onSaved, initial }: Props) {
           value={serviceTypeId}
           onChange={(e) => {
             setServiceTypeId(e.target.value);
-            setPlanIds(e.target.value === initial?.serviceTypeId ? (initial?.planIds ?? []) : []);
+            setPlanIds([]);
           }}
           disabled={!serviceTypes.isSuccess}
         >
@@ -201,8 +183,6 @@ export function MappingForm({ onSaved, initial }: Props) {
           serviceTypeId={serviceTypeId}
           value={planIds}
           onChange={setPlanIds}
-          keepIds={serviceTypeId === initial?.serviceTypeId ? initial?.planIds : undefined}
-          keepPlans={initial?.plans}
         />
       )}
 

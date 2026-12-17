@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/web/App';
+import { mapping } from './fixtures';
 import { mockApi, renderWithProviders, reply } from './helpers';
 
 const done = { needsOwner: false, pcoConnected: true, spotifyConnected: true, setupComplete: true };
@@ -38,6 +39,19 @@ describe('App shell', () => {
     renderWithProviders(<App />, { route: '/' });
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(['Playlists', 'Needs review', 'Settings']);
+  });
+
+  it('opens a playlist\u2019s songs at /playlists/:id/songs', async () => {
+    mockApi({
+      'GET /api/setup/status': done,
+      'GET /api/auth/me': me,
+      'GET /api/review/count': { count: 0 },
+      'GET /api/mappings': [mapping()],
+      'GET /api/mappings/m1/songs': { songs: [] },
+    });
+    renderWithProviders(<App />, { route: '/playlists/m1/songs' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sunday Morning – Setlist' })).toBeInTheDocument();
+    expect(await screen.findByText(/No songs yet/)).toBeInTheDocument();
   });
 
   it.each([

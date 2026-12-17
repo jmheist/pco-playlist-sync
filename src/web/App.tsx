@@ -9,6 +9,7 @@ import { PageHeader } from './components/PageHeader';
 import { AcceptInvite } from './pages/AcceptInvite';
 import { Login } from './pages/Login';
 import { Playlists } from './pages/Playlists';
+import { PlaylistSongs } from './pages/PlaylistSongs';
 import { Review } from './pages/Review';
 import { Settings } from './pages/Settings';
 import { Setup } from './pages/Setup';
@@ -138,6 +139,7 @@ export function App() {
           <Route index element={<Playlists />} />
           <Route path="review" element={<Review />} />
           <Route path="playlists" element={<OldPlaylistsAddress />} />
+          <Route path="playlists/:id/songs" element={<PlaylistSongs />} />
           <Route path="logs" element={<OldLogsAddress />} />
           <Route path="users" element={<Navigate to="/settings?tab=people" replace />} />
           <Route path="settings" element={<Settings />} />

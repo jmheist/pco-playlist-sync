@@ -48,10 +48,14 @@ describe('Playlists page: status, refresh and banners', () => {
     expect(within(d).getByText('Never')).toBeInTheDocument();
   });
 
-  it('links each card to its playlist on Spotify, in a new tab', async () => {
+  it('links each card heading to its playlist on Spotify, in a new tab', async () => {
     base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: '37i9dQZF1DXcBWIGoYBM5M' })] });
     renderWithProviders(<Playlists />);
-    const link = within(await card('Sunday Morning – Setlist')).getByRole('link', { name: 'Open in Spotify: Sunday Morning – Setlist' });
+    const c = await card('Sunday Morning – Setlist');
+    const link = within(screen.getByRole('heading', { level: 2, name: 'Sunday Morning – Setlist' })).getByRole('link', {
+      name: 'Open Sunday Morning – Setlist in Spotify',
+    });
+    expect(within(c).getAllByRole('link', { name: /Spotify/ })).toEqual([link]); // no separate Open in Spotify button
     expect(link).toHaveAttribute('href', 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -60,7 +64,7 @@ describe('Playlists page: status, refresh and banners', () => {
   it('leaves the link out for a playlist id that is not a Spotify id', async () => {
     base({ 'GET /api/mappings': [mapping({ spotifyPlaylistId: 'javascript:alert(1)' })] });
     renderWithProviders(<Playlists />);
-    expect(within(await card('Sunday Morning – Setlist')).queryByRole('link', { name: /Open in Spotify/ })).toBeNull();
+    expect(within(await card('Sunday Morning – Setlist')).queryByRole('link', { name: /Spotify/ })).toBeNull();
   });
 
   it('refreshes one mapping and all of them', async () => {
@@ -77,7 +81,13 @@ describe('Playlists page: status, refresh and banners', () => {
     });
     renderWithProviders(<Playlists />);
     const c = await card('Sunday Morning – Setlist');
-    await userEvent.click(within(c).getByRole('button', { name: /^Refresh/ }));
+    const refresh = within(c).getByRole('button', { name: 'Refresh Sunday Morning – Setlist' });
+    expect(refresh).toHaveAttribute('title', 'Refresh');
+    const edit = within(c).getByRole('button', { name: 'Edit Sunday Morning – Setlist' });
+    expect(edit).toHaveAttribute('title', 'Edit');
+    expect(refresh.textContent).toBe(''); // icon buttons
+    expect(edit.textContent).toBe('');
+    await userEvent.click(refresh);
     expect(await within(c).findByText(/1 added, 0 removed/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Refresh all' }));
     expect(await screen.findByText(/Synced 1 playlist/)).toBeInTheDocument();
